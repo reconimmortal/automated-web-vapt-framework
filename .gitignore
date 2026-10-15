@@ -1,0 +1,65 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv/
+
+# Environment Variables
+.env
+
+# Testing & Coverage
+.pytest_cache/
+.pytest_temp/
+.coverage
+htmlcov/
+
+# Database & Storage
+*.db
+*.sqlite3
+database/*.db
+
+# Reports, Exports & Logs
+reports/*.pdf
+reports/*.json
+reports/*.html
+exports/json/*.json
+exports/csv/*.csv
+exports/sarif/*.sarif
+logs/*.log
+
+# IDE & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Virtual environments and caches
+venv/
+.venv/
+__pycache__/
+.pytest_cache/
+.pytest_temp/
+
+# Logs and temporary files
+*.log
+logs/
+*.tmp
+
+# Local databases and generated output
+*.db
+*.sqlite3
+reports/
+exports/
+

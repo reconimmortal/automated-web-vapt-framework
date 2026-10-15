@@ -1,0 +1,151 @@
+[2026-09-22 22:33:48] [INFO] [database]: Database schema initialized and migrations applied successfully.
+[2026-09-22 22:33:48] [INFO] [database]: Database schema initialized and migrations applied successfully.
+[*] Starting Web VAPT Framework with Waitress on http://127.0.0.1:5000
+[2026-09-22 23:07:47] [INFO] [database_manager]: Created assessment record: 5186f51b-a58a-4849-9a30-7c78b0147354 for target https://demo.owasp-juice.shop/
+[2026-09-22 23:07:47] [INFO] [scanner]: SCAN WORKER POOL STARTED: max_workers=8
+[2026-09-22 23:07:47] [INFO] [scanner]: SCAN WORKER STARTED: 5186f51b-a58a-4849-9a30-7c78b0147354 target=https://demo.owasp-juice.shop/
+[2026-09-22 23:07:47] [INFO] [scanner]: SCAN WORKER SUBMITTED: 5186f51b-a58a-4849-9a30-7c78b0147354
+[2026-09-22 23:07:47] [INFO] [authorization]: Target 'demo.owasp-juice.shop' authorized via explicit user permission confirmation.
+[2026-09-22 23:07:47] [INFO] [scanner]: [5186f51b] [START] Scan started for assessment 5186f51b-a58a-4849-9a30-7c78b0147354
+[2026-09-22 23:07:53] [WARNING] [scanner]: Connectivity probe (GET) failed for https://demo.owasp-juice.shop/: Read timed out waiting for server response from https://demo.owasp-juice.shop/
+[2026-09-22 23:07:58] [WARNING] [scanner]: Connectivity probe (HEAD) failed for https://demo.owasp-juice.shop/: Read timed out waiting for server response from https://demo.owasp-juice.shop/
+[2026-09-22 23:07:58] [ERROR] [scanner]: Pre-flight connectivity check failed for https://demo.owasp-juice.shop/: Read timed out waiting for server response from https://demo.owasp-juice.shop/
+NoneType: None
+[2026-09-22 23:07:58] [INFO] [scanner]: [5186f51b] [ABORT] Target connection timed out after 15 seconds. The target may be unavailable, blocked by the network, or not accepting HTTP/HTTPS connections.
+[2026-09-22 23:07:58] [WARNING] [scanner]: SCAN WORKER FINISHED WITHOUT COMPLETE STATE: 5186f51b-a58a-4849-9a30-7c78b0147354 -> {'id': '5186f51b-a58a-4849-9a30-7c78b0147354', 'target': 'https://demo.owasp-juice.shop/', 'status': 'FAILED', 'error': 'Target connection timed out after 15 seconds. The target may be unavailable, blocked by the network, or not accepting HTTP/HTTPS connections.', 'error_message': 'Target connection timed out after 15 seconds. The target may be unavailable, blocked by the network, or not accepting HTTP/HTTPS connections.', 'security_score': 0.0, 'assessment_coverage': 0.0, 'risk_level': None}
+[2026-09-22 23:07:58] [INFO] [scanner]: SCAN WORKER ENDED: 5186f51b-a58a-4849-9a30-7c78b0147354
+[2026-09-23 00:01:10] [INFO] [database_manager]: Created assessment record: 5da87166-21fd-4180-88aa-b5a46ba3027f for target https://demo.owasp-juice.shop/
+[2026-09-23 00:01:11] [INFO] [scanner]: SCAN WORKER SUBMITTED: 5da87166-21fd-4180-88aa-b5a46ba3027f
+[2026-09-23 00:01:11] [INFO] [scanner]: SCAN WORKER STARTED: 5da87166-21fd-4180-88aa-b5a46ba3027f target=https://demo.owasp-juice.shop/
+[2026-09-23 00:01:11] [INFO] [authorization]: Target 'demo.owasp-juice.shop' authorized via explicit user permission confirmation.
+[2026-09-23 00:01:11] [INFO] [scanner]: [5da87166] [START] Scan started for assessment 5da87166-21fd-4180-88aa-b5a46ba3027f
+[2026-09-23 00:01:14] [INFO] [scanner]: [5da87166] [SCOPE] Port & Service Discovery stage skipped (opt-in: set port_scan=true in scan options to enable).
+[2026-09-23 00:01:14] [INFO] [scanner]: [5da87166] [Reconnaissance & OSINT] Executing security audit stage [1/15]: Reconnaissance & OSINT...
+[2026-09-23 00:01:31] [INFO] [scanner]: [5da87166] [Reconnaissance & OSINT] Stage completed in 17.03s (0 findings)
+[2026-09-23 00:01:31] [INFO] [scanner]: [5da87166] [PROGRESS] Stage 1/15 persisted. Running coverage: 6.7%
+[2026-09-23 00:01:31] [INFO] [scanner]: [5da87166] [WAF & Perimeter Defense] Executing security audit stage [2/15]: WAF & Perimeter Defense...
+[2026-09-23 00:01:34] [INFO] [scanner]: [5da87166] [WAF & Perimeter Defense] Stage completed in 2.83s (1 findings)
+[2026-09-23 00:01:34] [INFO] [scanner]: [5da87166] [PROGRESS] Stage 2/15 persisted. Running coverage: 13.3%
+[2026-09-23 00:01:34] [INFO] [scanner]: [5da87166] [Subdomain Enumeration] Executing security audit stage [3/15]: Subdomain Enumeration...
+[2026-09-23 00:01:42] [INFO] [scanner]: [5da87166] [Subdomain Enumeration] Stage completed in 8.06s (0 findings)
+[2026-09-23 00:01:42] [INFO] [scanner]: [5da87166] [PROGRESS] Stage 3/15 persisted. Running coverage: 20.0%
+[2026-09-23 00:01:42] [INFO] [scanner]: [5da87166] [Threat Intelligence & Reputation] Executing security audit stage [4/15]: Threat Intelligence & Reputation...
+[2026-09-23 00:02:11] [WARNING] [scanner]: Bounded stage did not finish within 28.6s budget; abandoning wait.
+[2026-09-23 00:02:11] [ERROR] [scanner]: SCAN MODULE TIMED OUT: Threat Intelligence & Reputation in assessment 5da87166-21fd-4180-88aa-b5a46ba3027f
+NoneType: None
+[2026-09-23 00:02:11] [INFO] [scanner]: [5da87166] [Threat Intelligence & Reputation] Module 'Threat Intelligence & Reputation' exceeded the assessment's remaining time budget and was stopped. The scan timed out after the overall 60s deadline.
+[2026-09-23 00:02:11] [WARNING] [scanner]: SCAN TRIMMED BY DEADLINE: 5da87166-21fd-4180-88aa-b5a46ba3027f after 3/15 stages
+[2026-09-23 00:02:11] [INFO] [scanner]: [5da87166] [SCOPE] Module 'Threat Intelligence & Reputation' exceeded its time budget and the 60s scan deadline was reached after 3/15 completed stages. Remaining stages were skipped; coverage reflects only the stages that ran.
+[2026-09-23 00:02:11] [INFO] [scanner]: [5da87166] [CVE_CORRELATION] Correlating detected technologies with CVE database...
+[2026-09-23 00:02:11] [INFO] [scanner]: [5da87166] [CVE_CORRELATION] CVE correlation complete (0 potential matches)
+[2026-09-23 00:02:11] [INFO] [scanner]: [5da87166] [ATTACK_SURFACE] Synthesizing external attack surface topology...
+[2026-09-23 00:02:11] [INFO] [scanner]: [5da87166] [RISK_ENGINE] Calculating risk posture score, coverage, and aggregating findings...
+[2026-09-23 00:02:11] [INFO] [scanner]: [5da87166] [REPORT] Generating executive PDF vulnerability assessment report...
+[2026-09-23 00:02:11] [INFO] [report_generator]: Generated assessment PDF report at: C:\Users\acer\Videos\vapt project\reports\VAPT_Report_5da87166_20260923_000211.pdf
+[2026-09-23 00:02:11] [INFO] [scanner]: [5da87166] [REPORT] Report successfully generated at: C:\Users\acer\Videos\vapt project\reports\VAPT_Report_5da87166_20260923_000211.pdf
+[2026-09-23 00:02:11] [INFO] [scanner]: [5da87166] [FINISH] Assessment complete! Security Posture: 100.0/100, Coverage: 20.0%, Risk: INFO
+[2026-09-23 00:02:11] [INFO] [scanner]: SCAN WORKER COMPLETED: 5da87166-21fd-4180-88aa-b5a46ba3027f
+[2026-09-23 00:02:11] [INFO] [scanner]: SCAN WORKER COMPLETED: 5da87166-21fd-4180-88aa-b5a46ba3027f
+[2026-09-23 00:02:11] [INFO] [scanner]: SCAN WORKER ENDED: 5da87166-21fd-4180-88aa-b5a46ba3027f
+[2026-09-23 00:13:28] [INFO] [database_manager]: Created assessment record: ba215b9b-1581-49f9-ba42-8bbef9de5495 for target http://zero.webappsecurity.com/
+[2026-09-23 00:13:28] [INFO] [scanner]: SCAN WORKER SUBMITTED: ba215b9b-1581-49f9-ba42-8bbef9de5495
+[2026-09-23 00:13:28] [INFO] [scanner]: SCAN WORKER STARTED: ba215b9b-1581-49f9-ba42-8bbef9de5495 target=http://zero.webappsecurity.com/
+[2026-09-23 00:13:28] [INFO] [authorization]: Target 'zero.webappsecurity.com' authorized via explicit user permission confirmation.
+[2026-09-23 00:13:28] [INFO] [scanner]: [ba215b9b] [START] Scan started for assessment ba215b9b-1581-49f9-ba42-8bbef9de5495
+[2026-09-23 00:13:31] [INFO] [scanner]: [ba215b9b] [SCOPE] Port & Service Discovery stage skipped (opt-in: set port_scan=true in scan options to enable).
+[2026-09-23 00:13:31] [INFO] [scanner]: [ba215b9b] [Reconnaissance & OSINT] Executing security audit stage [1/15]: Reconnaissance & OSINT...
+[2026-09-23 00:13:49] [INFO] [scanner]: [ba215b9b] [Reconnaissance & OSINT] Stage completed in 18.15s (1 findings)
+[2026-09-23 00:13:49] [INFO] [scanner]: [ba215b9b] [PROGRESS] Stage 1/15 persisted. Running coverage: 6.7%
+[2026-09-23 00:13:49] [INFO] [scanner]: [ba215b9b] [WAF & Perimeter Defense] Executing security audit stage [2/15]: WAF & Perimeter Defense...
+[2026-09-23 00:13:51] [INFO] [scanner]: [ba215b9b] [WAF & Perimeter Defense] Stage completed in 1.76s (1 findings)
+[2026-09-23 00:13:51] [INFO] [scanner]: [ba215b9b] [PROGRESS] Stage 2/15 persisted. Running coverage: 13.3%
+[2026-09-23 00:13:51] [INFO] [scanner]: [ba215b9b] [Subdomain Enumeration] Executing security audit stage [3/15]: Subdomain Enumeration...
+[2026-09-23 00:13:59] [INFO] [scanner]: [ba215b9b] [Subdomain Enumeration] Stage completed in 8.07s (0 findings)
+[2026-09-23 00:13:59] [INFO] [scanner]: [ba215b9b] [PROGRESS] Stage 3/15 persisted. Running coverage: 20.0%
+[2026-09-23 00:13:59] [INFO] [scanner]: [ba215b9b] [Threat Intelligence & Reputation] Executing security audit stage [4/15]: Threat Intelligence & Reputation...
+[2026-09-23 00:14:28] [WARNING] [scanner]: Bounded stage did not finish within 29.0s budget; abandoning wait.
+[2026-09-23 00:14:28] [ERROR] [scanner]: SCAN MODULE TIMED OUT: Threat Intelligence & Reputation in assessment ba215b9b-1581-49f9-ba42-8bbef9de5495
+NoneType: None
+[2026-09-23 00:14:28] [INFO] [scanner]: [ba215b9b] [Threat Intelligence & Reputation] Module 'Threat Intelligence & Reputation' exceeded the assessment's remaining time budget and was stopped. The scan timed out after the overall 60s deadline.
+[2026-09-23 00:14:28] [WARNING] [scanner]: SCAN TRIMMED BY DEADLINE: ba215b9b-1581-49f9-ba42-8bbef9de5495 after 3/15 stages
+[2026-09-23 00:14:28] [INFO] [scanner]: [ba215b9b] [SCOPE] Module 'Threat Intelligence & Reputation' exceeded its time budget and the 60s scan deadline was reached after 3/15 completed stages. Remaining stages were skipped; coverage reflects only the stages that ran.
+[2026-09-23 00:14:28] [INFO] [scanner]: [ba215b9b] [CVE_CORRELATION] Correlating detected technologies with CVE database...
+[2026-09-23 00:14:28] [INFO] [scanner]: [ba215b9b] [CVE_CORRELATION] CVE correlation complete (3 potential matches)
+[2026-09-23 00:14:28] [INFO] [scanner]: [ba215b9b] [ATTACK_SURFACE] Synthesizing external attack surface topology...
+[2026-09-23 00:14:28] [INFO] [scanner]: [ba215b9b] [RISK_ENGINE] Calculating risk posture score, coverage, and aggregating findings...
+[2026-09-23 00:14:28] [INFO] [scanner]: [ba215b9b] [REPORT] Generating executive PDF vulnerability assessment report...
+[2026-09-23 00:14:29] [INFO] [report_generator]: Generated assessment PDF report at: C:\Users\acer\Videos\vapt project\reports\VAPT_Report_ba215b9b_20260923_001428.pdf
+[2026-09-23 00:14:29] [INFO] [scanner]: [ba215b9b] [REPORT] Report successfully generated at: C:\Users\acer\Videos\vapt project\reports\VAPT_Report_ba215b9b_20260923_001428.pdf
+[2026-09-23 00:14:29] [INFO] [scanner]: [ba215b9b] [FINISH] Assessment complete! Security Posture: 98.0/100, Coverage: 20.0%, Risk: LOW
+[2026-09-23 00:14:29] [INFO] [scanner]: SCAN WORKER COMPLETED: ba215b9b-1581-49f9-ba42-8bbef9de5495
+[2026-09-23 00:14:29] [INFO] [scanner]: SCAN WORKER COMPLETED: ba215b9b-1581-49f9-ba42-8bbef9de5495
+[2026-09-23 00:14:29] [INFO] [scanner]: SCAN WORKER ENDED: ba215b9b-1581-49f9-ba42-8bbef9de5495
+[2026-09-23 00:56:09] [INFO] [database_manager]: Created assessment record: 87fd61ee-96c8-455d-bf79-b1c659bfc774 for target http://demo.testfire.net/
+[2026-09-23 00:56:09] [INFO] [scanner]: SCAN WORKER SUBMITTED: 87fd61ee-96c8-455d-bf79-b1c659bfc774
+[2026-09-23 00:56:09] [INFO] [scanner]: SCAN WORKER STARTED: 87fd61ee-96c8-455d-bf79-b1c659bfc774 target=http://demo.testfire.net/
+[2026-09-23 00:56:09] [INFO] [authorization]: Target 'demo.testfire.net' authorized via explicit user permission confirmation.
+[2026-09-23 00:56:09] [INFO] [scanner]: [87fd61ee] [START] Scan started for assessment 87fd61ee-96c8-455d-bf79-b1c659bfc774
+[2026-09-23 00:56:11] [INFO] [scanner]: [87fd61ee] [SCOPE] Port & Service Discovery stage skipped (opt-in: set port_scan=true in scan options to enable).
+[2026-09-23 00:56:11] [INFO] [scanner]: [87fd61ee] [Reconnaissance & OSINT] Executing security audit stage [1/15]: Reconnaissance & OSINT...
+[2026-09-23 00:56:25] [INFO] [scanner]: [87fd61ee] [Reconnaissance & OSINT] Stage completed in 14.37s (1 findings)
+[2026-09-23 00:56:25] [INFO] [scanner]: [87fd61ee] [PROGRESS] Stage 1/15 persisted. Running coverage: 6.7%
+[2026-09-23 00:56:25] [INFO] [scanner]: [87fd61ee] [WAF & Perimeter Defense] Executing security audit stage [2/15]: WAF & Perimeter Defense...
+[2026-09-23 00:56:26] [INFO] [scanner]: [87fd61ee] [WAF & Perimeter Defense] Stage completed in 1.18s (1 findings)
+[2026-09-23 00:56:26] [INFO] [scanner]: [87fd61ee] [PROGRESS] Stage 2/15 persisted. Running coverage: 13.3%
+[2026-09-23 00:56:26] [INFO] [scanner]: [87fd61ee] [Subdomain Enumeration] Executing security audit stage [3/15]: Subdomain Enumeration...
+[2026-09-23 00:56:34] [INFO] [scanner]: [87fd61ee] [Subdomain Enumeration] Stage completed in 8.13s (0 findings)
+[2026-09-23 00:56:35] [INFO] [scanner]: [87fd61ee] [PROGRESS] Stage 3/15 persisted. Running coverage: 20.0%
+[2026-09-23 00:56:35] [INFO] [scanner]: [87fd61ee] [Threat Intelligence & Reputation] Executing security audit stage [4/15]: Threat Intelligence & Reputation...
+[2026-09-23 00:57:09] [WARNING] [scanner]: Bounded stage did not finish within 34.6s budget; abandoning wait.
+[2026-09-23 00:57:09] [ERROR] [scanner]: SCAN MODULE TIMED OUT: Threat Intelligence & Reputation in assessment 87fd61ee-96c8-455d-bf79-b1c659bfc774
+NoneType: None
+[2026-09-23 00:57:09] [INFO] [scanner]: [87fd61ee] [Threat Intelligence & Reputation] Module 'Threat Intelligence & Reputation' exceeded the assessment's remaining time budget and was stopped. The scan timed out after the overall 60s deadline.
+[2026-09-23 00:57:09] [WARNING] [scanner]: SCAN TRIMMED BY DEADLINE: 87fd61ee-96c8-455d-bf79-b1c659bfc774 after 3/15 stages
+[2026-09-23 00:57:09] [INFO] [scanner]: [87fd61ee] [SCOPE] Module 'Threat Intelligence & Reputation' exceeded its time budget and the 60s scan deadline was reached after 3/15 completed stages. Remaining stages were skipped; coverage reflects only the stages that ran.
+[2026-09-23 00:57:09] [INFO] [scanner]: [87fd61ee] [CVE_CORRELATION] Correlating detected technologies with CVE database...
+[2026-09-23 00:57:09] [INFO] [scanner]: [87fd61ee] [CVE_CORRELATION] CVE correlation complete (2 potential matches)
+[2026-09-23 00:57:09] [INFO] [scanner]: [87fd61ee] [ATTACK_SURFACE] Synthesizing external attack surface topology...
+[2026-09-23 00:57:09] [INFO] [scanner]: [87fd61ee] [RISK_ENGINE] Calculating risk posture score, coverage, and aggregating findings...
+[2026-09-23 00:57:09] [INFO] [scanner]: [87fd61ee] [REPORT] Generating executive PDF vulnerability assessment report...
+[2026-09-23 00:57:10] [INFO] [report_generator]: Generated assessment PDF report at: C:\Users\acer\Videos\vapt project\reports\VAPT_Report_87fd61ee_20260923_005709.pdf
+[2026-09-23 00:57:10] [INFO] [scanner]: [87fd61ee] [REPORT] Report successfully generated at: C:\Users\acer\Videos\vapt project\reports\VAPT_Report_87fd61ee_20260923_005709.pdf
+[2026-09-23 00:57:10] [INFO] [scanner]: [87fd61ee] [FINISH] Assessment complete! Security Posture: 98.0/100, Coverage: 20.0%, Risk: LOW
+[2026-09-23 00:57:10] [INFO] [scanner]: SCAN WORKER COMPLETED: 87fd61ee-96c8-455d-bf79-b1c659bfc774
+[2026-09-23 00:57:10] [INFO] [scanner]: SCAN WORKER COMPLETED: 87fd61ee-96c8-455d-bf79-b1c659bfc774
+[2026-09-23 00:57:10] [INFO] [scanner]: SCAN WORKER ENDED: 87fd61ee-96c8-455d-bf79-b1c659bfc774
+[2026-09-23 01:18:10] [INFO] [database_manager]: Created assessment record: e1afdbe8-035f-4edb-9335-1a6d9fb2a34d for target https://demo.owasp-juice.shop/
+[2026-09-23 01:18:10] [INFO] [scanner]: SCAN WORKER SUBMITTED: e1afdbe8-035f-4edb-9335-1a6d9fb2a34d
+[2026-09-23 01:18:10] [INFO] [scanner]: SCAN WORKER STARTED: e1afdbe8-035f-4edb-9335-1a6d9fb2a34d target=https://demo.owasp-juice.shop/
+[2026-09-23 01:18:10] [INFO] [authorization]: Target 'demo.owasp-juice.shop' authorized via explicit user permission confirmation.
+[2026-09-23 01:18:10] [INFO] [scanner]: [e1afdbe8] [START] Scan started for assessment e1afdbe8-035f-4edb-9335-1a6d9fb2a34d
+[2026-09-23 01:18:11] [INFO] [scanner]: [e1afdbe8] [SCOPE] Port & Service Discovery stage skipped (opt-in: set port_scan=true in scan options to enable).
+[2026-09-23 01:18:11] [INFO] [scanner]: [e1afdbe8] [Reconnaissance & OSINT] Executing security audit stage [1/15]: Reconnaissance & OSINT...
+[2026-09-23 01:18:24] [INFO] [scanner]: [e1afdbe8] [Reconnaissance & OSINT] Stage completed in 13.07s (0 findings)
+[2026-09-23 01:18:24] [INFO] [scanner]: [e1afdbe8] [PROGRESS] Stage 1/15 persisted. Running coverage: 6.7%
+[2026-09-23 01:18:24] [INFO] [scanner]: [e1afdbe8] [WAF & Perimeter Defense] Executing security audit stage [2/15]: WAF & Perimeter Defense...
+[2026-09-23 01:18:26] [INFO] [scanner]: [e1afdbe8] [WAF & Perimeter Defense] Stage completed in 2.07s (1 findings)
+[2026-09-23 01:18:26] [INFO] [scanner]: [e1afdbe8] [PROGRESS] Stage 2/15 persisted. Running coverage: 13.3%
+[2026-09-23 01:18:26] [INFO] [scanner]: [e1afdbe8] [Subdomain Enumeration] Executing security audit stage [3/15]: Subdomain Enumeration...
+[2026-09-23 01:18:35] [INFO] [scanner]: [e1afdbe8] [Subdomain Enumeration] Stage completed in 8.08s (0 findings)
+[2026-09-23 01:18:35] [INFO] [scanner]: [e1afdbe8] [PROGRESS] Stage 3/15 persisted. Running coverage: 20.0%
+[2026-09-23 01:18:35] [INFO] [scanner]: [e1afdbe8] [Threat Intelligence & Reputation] Executing security audit stage [4/15]: Threat Intelligence & Reputation...
+[2026-09-23 01:19:07] [INFO] [scanner]: [e1afdbe8] [Threat Intelligence & Reputation] Stage completed in 32.07s (1 findings)
+[2026-09-23 01:19:07] [INFO] [scanner]: [e1afdbe8] [PROGRESS] Stage 4/15 persisted. Running coverage: 26.7%
+[2026-09-23 01:19:07] [INFO] [scanner]: [e1afdbe8] [Email Security & Anti-Spoofing] Executing security audit stage [5/15]: Email Security & Anti-Spoofing...
+[2026-09-23 01:19:10] [WARNING] [scanner]: Bounded stage did not finish within 2.8s budget; abandoning wait.
+[2026-09-23 01:19:10] [ERROR] [scanner]: SCAN MODULE TIMED OUT: Email Security & Anti-Spoofing in assessment e1afdbe8-035f-4edb-9335-1a6d9fb2a34d
+NoneType: None
+[2026-09-23 01:19:10] [INFO] [scanner]: [e1afdbe8] [Email Security & Anti-Spoofing] Module 'Email Security & Anti-Spoofing' exceeded the assessment's remaining time budget and was stopped. The scan timed out after the overall 60s deadline.
+[2026-09-23 01:19:10] [WARNING] [scanner]: SCAN TRIMMED BY DEADLINE: e1afdbe8-035f-4edb-9335-1a6d9fb2a34d after 4/15 stages
+[2026-09-23 01:19:10] [INFO] [scanner]: [e1afdbe8] [SCOPE] Module 'Email Security & Anti-Spoofing' exceeded its time budget and the 60s scan deadline was reached after 4/15 completed stages. Remaining stages were skipped; coverage reflects only the stages that ran.
+[2026-09-23 01:19:10] [INFO] [scanner]: [e1afdbe8] [CVE_CORRELATION] Correlating detected technologies with CVE database...
+[2026-09-23 01:19:10] [INFO] [scanner]: [e1afdbe8] [CVE_CORRELATION] CVE correlation complete (0 potential matches)
+[2026-09-23 01:19:10] [INFO] [scanner]: [e1afdbe8] [ATTACK_SURFACE] Synthesizing external attack surface topology...
+[2026-09-23 01:19:10] [INFO] [scanner]: [e1afdbe8] [RISK_ENGINE] Calculating risk posture score, coverage, and aggregating findings...
+[2026-09-23 01:19:10] [INFO] [scanner]: [e1afdbe8] [REPORT] Generating executive PDF vulnerability assessment report...
+[2026-09-23 01:19:10] [INFO] [report_generator]: Generated assessment PDF report at: C:\Users\acer\Videos\vapt project\reports\VAPT_Report_e1afdbe8_20260923_011910.pdf
+[2026-09-23 01:19:10] [INFO] [scanner]: [e1afdbe8] [REPORT] Report successfully generated at: C:\Users\acer\Videos\vapt project\reports\VAPT_Report_e1afdbe8_20260923_011910.pdf
+[2026-09-23 01:19:10] [INFO] [scanner]: [e1afdbe8] [FINISH] Assessment complete! Security Posture: 100.0/100, Coverage: 26.7%, Risk: INFO
+[2026-09-23 01:19:10] [INFO] [scanner]: SCAN WORKER COMPLETED: e1afdbe8-035f-4edb-9335-1a6d9fb2a34d
+[2026-09-23 01:19:10] [INFO] [scanner]: SCAN WORKER COMPLETED: e1afdbe8-035f-4edb-9335-1a6d9fb2a34d
+[2026-09-23 01:19:10] [INFO] [scanner]: SCAN WORKER ENDED: e1afdbe8-035f-4edb-9335-1a6d9fb2a34d

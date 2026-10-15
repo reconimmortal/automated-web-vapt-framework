@@ -1,0 +1,2 @@
+ERROR:whois.whois:Error trying to connect to socket: closing socket - [WinError 10061] No connection could be made because the target machine actively refused it
+WARNING:waitress.queue:Task queue depth is 1
