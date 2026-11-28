@@ -6,8 +6,7 @@ from typing import Dict, Tuple
 
 OWASP_VERSION = "2025"
 
-# VERIFY AGAINST OFFICIAL LIST: the official OWASP page was unavailable while
-# implementing this fallback. Confirm these exact names at https://owasp.org/Top10/2025/.
+# Source: https://top10.owasp.org/2025/
 OWASP_2025_CATEGORIES: Dict[str, str] = {
     "A01": "Broken Access Control",
     "A02": "Security Misconfiguration",
@@ -83,13 +82,18 @@ def map_finding_to_owasp(title_or_category: str) -> Tuple[str, str]:
         category_id = "A01"
     elif any(term in text for term in ("cve", "outdated", "vulnerable component", "dependency", "third-party", "sri", "integrity")):
         category_id = "A03" if "cve" in text or "outdated" in text or "component" in text else "A08"
-    elif any(term in text for term in ("ssl", "tls", "cipher", "certificate", "crypto", "cleartext", "https")):
+    elif any(term in text for term in (
+        "ssl", "tls", "cipher", "certificate", "crypto", "cleartext",
+        "https", "http scheme", "unencrypted", "plaintext",
+    )):
         category_id = "A04"
     elif any(term in text for term in ("sql injection", "xss", "cross-site scripting", "injection", "command injection")):
         category_id = "A05"
     elif any(term in text for term in ("business logic", "insecure design")):
         category_id = "A06"
-    elif any(term in text for term in ("authentication", "login", "password", "session", "cookie")):
+    elif any(term in text for term in (
+        "authentication", "login", "password", "session", "cookie", "user enumeration",
+    )):
         category_id = "A07"
     elif any(term in text for term in ("logging", "monitoring", "alerting", "audit log")):
         category_id = "A09"

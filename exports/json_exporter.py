@@ -103,10 +103,7 @@ def export_assessment_json(
         "findings": findings,
         "coverage_and_limitations": {
             "owasp_version": OWASP_VERSION,
-            "taxonomy_verification_note": (
-                "VERIFY AGAINST OFFICIAL LIST: confirm exact category names at "
-                "https://owasp.org/Top10/2025/ before external reporting."
-            ),
+            "taxonomy_source": "https://top10.owasp.org/2025/",
             "automated_scanning_disclaimer": "Automated scanning cannot find every vulnerability; manual testing is required.",
             "categories": [
                 {

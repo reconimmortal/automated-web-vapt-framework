@@ -193,7 +193,8 @@ In defensive auditing, confusing a network timeout or unreachable port with a vu
   - `A04:2025-Cryptographic Failures` (Plaintext HTTP, expired/self-signed SSL certs, deprecated TLS)
   - `A05:2025-Injection` (Reflected parameters, verb tampering)
   - `A02:2025-Security Misconfiguration` (Missing HSTS/CSP/XFO headers, exposed `.git`/`.env`, robots paths)
-  - `A07:2025-Authentication Failures` (Missing SPF/DMARC, WordPress user enumeration)
+  - `A02:2025-Security Misconfiguration` (Missing SPF/DMARC)
+  - `A07:2025-Authentication Failures` (WordPress user enumeration)
   - `A08:2025-Software or Data Integrity Failures` (Missing Subresource Integrity SRI hashes)
   - `A09:2025-Security Logging & Alerting Failures` (Exposed application log files)
 - **CWE (Common Weakness Enumeration)**:

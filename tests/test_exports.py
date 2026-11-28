@@ -78,6 +78,7 @@ def test_json_export_structure(sample_assessment_data, tmp_path: Path):
     assert data["findings"][0]["owasp_version"] == "2025"
     assert data["findings"][0]["owasp_id"] == "A05"
     assert len(data["coverage_and_limitations"]["categories"]) == 10
+    assert data["coverage_and_limitations"]["taxonomy_source"] == "https://top10.owasp.org/2025/"
 
 
 def test_csv_export_structure(sample_assessment_data, tmp_path: Path):
@@ -125,6 +126,7 @@ def test_sarif_export_structure(sample_assessment_data, tmp_path: Path):
     assert run["results"][0]["level"] == "error"
     assert run["results"][0]["properties"]["owasp_version"] == "2025"
     assert len(run["properties"]["coverage_and_limitations"]) == 10
+    assert run["properties"]["taxonomy_source"] == "https://top10.owasp.org/2025/"
 
 
 def test_bug_bounty_markdown_includes_confirmed_findings_only():

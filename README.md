@@ -4,9 +4,9 @@ A defensive, safe, and **non-destructive** web application security assessment a
 
 **Developed by Logeshwaran**
 
-This is a first-pass assessment helper focused on the draft OWASP Top 10:2025 taxonomy. It is intended only for authorized client engagements, approved bug bounty programs, and local labs. Read [Coverage and limitations](docs/COVERAGE.md) before relying on findings. Automated scanning cannot find every vulnerability; access control, authentication, business logic, and application-specific behavior still require manual testing.
+This is a first-pass assessment helper focused on the OWASP Top 10:2025 taxonomy. It is intended only for authorized client engagements, approved bug bounty programs, and local labs. Read [Coverage and limitations](docs/COVERAGE.md) before relying on findings. Automated scanning cannot find every vulnerability; access control, authentication, business logic, and application-specific behavior still require manual testing.
 
-The implementation environment could not reach the official OWASP Top 10:2025 page. Category names are marked **VERIFY AGAINST OFFICIAL LIST** in `core/owasp.py` and must be checked at <https://owasp.org/Top10/2025/> before external reporting.
+The category names follow the official [OWASP Top 10:2025](https://top10.owasp.org/2025/) list.
 
 ---
 

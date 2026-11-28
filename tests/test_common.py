@@ -24,6 +24,38 @@ from core.owasp import OWASP_2025_CATEGORIES, map_finding_to_owasp
 class TestFindingSchema:
     """Test Finding data structure and factory."""
 
+    def test_exact_owasp_2025_categories_and_finding_mappings(self):
+        expected_categories = {
+            "A01": "Broken Access Control",
+            "A02": "Security Misconfiguration",
+            "A03": "Software Supply Chain Failures",
+            "A04": "Cryptographic Failures",
+            "A05": "Injection",
+            "A06": "Insecure Design",
+            "A07": "Authentication Failures",
+            "A08": "Software or Data Integrity Failures",
+            "A09": "Security Logging & Alerting Failures",
+            "A10": "Mishandling of Exceptional Conditions",
+        }
+        assert OWASP_2025_CATEGORIES == expected_categories
+
+        mapping_cases = {
+            "IDOR access control bypass": "A01",
+            "Missing SPF DNS record": "A02",
+            "Known Vulnerability CVE-2026-1234 in component": "A03",
+            "Unencrypted HTTP scheme in use": "A04",
+            "SQL injection": "A05",
+            "Insecure business logic": "A06",
+            "WordPress user enumeration": "A07",
+            "Third-party JavaScript without SRI integrity": "A08",
+            "Insufficient security audit logging": "A09",
+            "Unhandled stack trace failure": "A10",
+        }
+        for finding, expected_id in mapping_cases.items():
+            category_id, category_name = map_finding_to_owasp(finding)
+            assert category_id == expected_id
+            assert category_name == expected_categories[expected_id]
+
     def test_create_finding_valid(self):
         finding = create_finding(
             title="Missing Content-Security-Policy",

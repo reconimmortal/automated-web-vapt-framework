@@ -2,7 +2,7 @@
 
 This framework is a first-pass assessment and reporting helper for authorized testing. It performs only passive or low-impact, read-only checks. It is not a complete OWASP Top 10 assessment. Manual testing is required, especially for access control, authentication flows, business logic, and application-specific behavior.
 
-> **Taxonomy verification:** The official OWASP Top 10:2025 page could not be reached in the implementation environment. Category names in this document and `core/owasp.py` are a draft and must be verified against <https://owasp.org/Top10/2025/> before external reporting.
+> **Taxonomy source:** Category names follow the official [OWASP Top 10:2025](https://top10.owasp.org/2025/) list.
 
 | OWASP 2025 category | Coverage | Modules involved | Not checked |
 |---|---|---|---|
