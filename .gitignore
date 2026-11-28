@@ -62,4 +62,6 @@ logs/
 *.sqlite3
 reports/
 exports/
-
+!exports/
+exports/*
+!exports/*.py

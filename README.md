@@ -1,6 +1,12 @@
 ﻿# Automated Web Application Vulnerability Assessment & Penetration Testing Framework
 
-A defensive, safe, and **non-destructive** web application security assessment and vulnerability management framework for Windows local development. Only passive / informational checks are performed against authorized targets.
+A defensive, safe, and **non-destructive** web application security assessment and vulnerability management framework for Windows local development. Only passive or low-impact, read-only checks are performed against authorized targets.
+
+**Developed by Logeshwaran**
+
+This is a first-pass assessment helper focused on the draft OWASP Top 10:2025 taxonomy. It is intended only for authorized client engagements, approved bug bounty programs, and local labs. Read [Coverage and limitations](docs/COVERAGE.md) before relying on findings. Automated scanning cannot find every vulnerability; access control, authentication, business logic, and application-specific behavior still require manual testing.
+
+The implementation environment could not reach the official OWASP Top 10:2025 page. Category names are marked **VERIFY AGAINST OFFICIAL LIST** in `core/owasp.py` and must be checked at <https://owasp.org/Top10/2025/> before external reporting.
 
 ---
 
@@ -103,6 +109,10 @@ The framework executes only non-intrusive, passive security audits:
 7. **Robots.txt** - sensitive path and Sitemap inspection.
 8. **Technology Fingerprinting** - passive CMS / web server / framework recognition.
 9. **PDF Report Generation** - executive assessment reports via `reportlab`.
+
+The scanner isolates module timeouts, continues with later checks, reports actual durations, and marks modules not started at the overall deadline. Partial scans are not numerically scored. Findings include evidence, an observation confidence label, false-positive notes, a 2025 category mapping, and remediation guidance. Optional engagement profiles enforce listed targets and testing windows, audit scope decisions, and apply request-rate limits.
+
+Bug bounty testers must read the program policy first; many programs restrict automated scanning. The default profile rate is deliberately low. No test sends exploit payloads, performs brute force, or changes target state.
 
 ## Strictly Excluded (Never Performed)
 

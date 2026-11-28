@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+
+{% block title %}Launch Assessment - Web VAPT Framework{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="card cyber-card border-cyber-border">
+            <div class="card-header bg-transparent border-cyber-border py-3">
+                <h4 class="card-title mb-0 fw-bold text-light">
+                    <i class="bi bi-shield-plus text-cyan me-2"></i> Launch Security Assessment
+                </h4>
+            </div>
+            <div class="card-body p-4">
+                <form action="{{ url_for('start_scan') }}" method="POST" id="scanForm">
+                    <div class="mb-4">
+                        <label for="scanTarget" class="form-label text-light fw-semibold">Target Web Application / Hostname</label>
+                        <div class="input-group bg-cyber-input rounded-3 border border-cyber-border p-1">
+                            <span class="input-group-text bg-transparent border-0 text-cyan">
+                                <i class="bi bi-link-45deg fs-5"></i>
+                            </span>
+                            <input type="text" name="target" id="scanTarget" class="form-control bg-transparent border-0 text-light shadow-none font-monospace" placeholder="https://example.com" required>
+                        </div>
+                        <div id="scanTargetValidation" class="form-text small font-monospace text-muted mt-2">
+                            Enter a full <code>http://</code>/<code>https://</code> URL (e.g. <code>https://my-authorized-site.com</code>) or a hostname
+                            (normalized to <code>https://</code>). Credential-bearing URLs are rejected. Localhost, private, and internal
+                            addresses are blocked unless <em>Authorized Local Lab Mode</em> is enabled.
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label text-light fw-semibold">Assessment Scope Options</label>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <div class="p-3 rounded-3 bg-cyber-dark border border-cyber-border">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="checkRecon" checked disabled>
+                                        <label class="form-check-label text-light" for="checkRecon">Reconnaissance & OSINT</label>
+                                    </div>
+                                    <div class="small text-muted mt-1">HTTP headers, server banners, tech detection</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="p-3 rounded-3 bg-cyber-dark border border-cyber-border">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="checkSSL" checked disabled>
+                                        <label class="form-check-label text-light" for="checkSSL">TLS / SSL Configuration</label>
+                                    </div>
+                                    <div class="small text-muted mt-1">Certificate validity, ciphers, protocols</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="p-3 rounded-3 bg-cyber-dark border border-cyber-border">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="checkHeaders" checked disabled>
+                                        <label class="form-check-label text-light" for="checkHeaders">Security Headers & Cookies</label>
+                                    </div>
+                                    <div class="small text-muted mt-1">CSP, HSTS, X-Frame-Options, SameSite flags</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="p-3 rounded-3 bg-cyber-dark border border-cyber-border">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="checkPorts" checked disabled>
+                                        <label class="form-check-label text-light" for="checkPorts">Port & Service Discovery</label>
+                                    </div>
+                                    <div class="small text-muted mt-1">Nmap / TCP socket banner verification</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <div class="accordion cyber-accordion" id="advancedScanOptions">
+                            <div class="accordion-item bg-cyber-dark border border-cyber-border rounded-3 overflow-hidden">
+                                <h2 class="accordion-header" id="headingAdv">
+                                    <button class="accordion-button collapsed bg-transparent text-light shadow-none py-2" type="button" data-bs-toggle="collapse" data-bs-target="#collapseAdv" aria-expanded="false" aria-controls="collapseAdv">
+                                        <i class="bi bi-sliders text-cyan me-2"></i> Advanced Assessment Settings
+                                    </button>
+                                </h2>
+                                <div id="collapseAdv" class="accordion-collapse collapse" aria-labelledby="headingAdv" data-bs-parent="#advancedScanOptions">
+                                    <div class="accordion-body border-top border-cyber-border p-3">
+                                        <div class="row g-3">
+                                            <div class="col-md-6">
+                                                <label for="scanPortsInput" class="form-label small text-light">Target Port Specification</label>
+                                                <input type="text" name="ports" id="scanPortsInput" class="form-control bg-cyber-input border border-cyber-border text-light font-monospace small" placeholder="default (Top standard ports) or 80,443,8080">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label for="scanTimeoutInput" class="form-label small text-light">Request Timeout (Seconds)</label>
+                                                <input type="number" name="timeout" id="scanTimeoutInput" class="form-control bg-cyber-input border border-cyber-border text-light font-monospace small" value="10" min="1" max="60">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-cyber border border-cyber-border p-3 d-flex align-items-start gap-2 mb-4">
+                        <i class="bi bi-info-circle-fill text-cyan fs-5"></i>
+                        <div class="small text-muted">
+                            <strong class="text-light">Authorized Use Only:</strong>
+                            Launch assessments solely against web applications that you own or for which you hold explicit written
+                            permission. Assessments run only non-destructive, defensive checks: HTTP/TLS/DNS inspection, security
+                            header and cookie auditing, robots.txt review, and conservative technology fingerprinting. No exploitation,
+                            injection, brute force, or destructive actions are performed.
+                        </div>
+                    </div>
+
+                    <details class="mb-4 border border-cyber-border rounded-3 bg-cyber-dark p-3">
+                        <summary class="text-cyan fw-semibold">Engagement profile (optional; strict scope and time-window enforcement)</summary>
+                        <div class="row g-3 mt-1">
+                            <div class="col-md-6">
+                                <label class="form-label small text-light">Client or program name</label>
+                                <input name="engagement_name" class="form-control bg-cyber-input border-cyber-border text-light">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small text-light">Engagement type</label>
+                                <select name="engagement_type" id="engagementType" class="form-select bg-cyber-input border-cyber-border text-light">
+                                    <option value="">Not using a profile</option>
+                                    <option value="Client engagement">Client engagement</option>
+                                    <option value="Bug bounty">Bug bounty</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small text-light">Operator name</label>
+                                <input name="operator_name" class="form-control bg-cyber-input border-cyber-border text-light">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small text-light">In-scope domains (comma-separated; wildcard must be explicit)</label>
+                                <input name="in_scope_domains" class="form-control bg-cyber-input border-cyber-border text-light">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small text-light">In-scope IP addresses</label>
+                                <input name="in_scope_ips" class="form-control bg-cyber-input border-cyber-border text-light">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small text-light">Out-of-scope domains/IPs</label>
+                                <input name="out_of_scope" class="form-control bg-cyber-input border-cyber-border text-light">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small text-light">Written authorization reference (required for client work)</label>
+                                <input name="authorization_reference" class="form-control bg-cyber-input border-cyber-border text-light">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small text-light">Bug bounty policy reference</label>
+                                <input name="policy_reference" class="form-control bg-cyber-input border-cyber-border text-light">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small text-light">Testing window start (UTC)</label>
+                                <input type="date" name="window_start" class="form-control bg-cyber-input border-cyber-border text-light">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small text-light">Testing window end (UTC)</label>
+                                <input type="date" name="window_end" class="form-control bg-cyber-input border-cyber-border text-light">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small text-light">Request rate (requests/second)</label>
+                                <input type="number" step="0.1" min="0.1" name="request_rate_limit" value="0.2" class="form-control bg-cyber-input border-cyber-border text-light">
+                            </div>
+                            <div class="col-12 small text-warning">
+                                Bug bounty: read the program policy before testing; many programs restrict automated scanning. The default rate is 0.2 requests/second.
+                            </div>
+                        </div>
+                    </details>
+
+                    <div class="form-check p-3 rounded-3 bg-cyber-dark border border-cyber-border mb-1">
+                        <input class="form-check-input" type="checkbox" id="authorizedConsent" name="authorized_consent" value="1" required>
+                        <label class="form-check-label text-light fw-medium" for="authorizedConsent">
+                            I confirm that I own this target or have explicit written permission to assess it.
+                        </label>
+                    </div>
+                    <div class="small text-muted font-monospace mb-4" id="consentHelpText">
+                        This confirmation is mandatory. The scan will not start until you select it.
+                    </div>
+
+                    <div class="d-flex justify-content-end gap-2">
+                        <a href="{{ url_for('index') }}" class="btn btn-outline-cyber px-4">Cancel</a>
+                        <button type="submit" id="executeScanBtn" class="btn btn-cyan px-4 fw-bold" disabled>
+                            <i class="bi bi-play-fill"></i> Execute Assessment
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    var form = document.getElementById("scanForm");
+    var consent = document.getElementById("authorizedConsent");
+    var btn = document.getElementById("executeScanBtn");
+
+    function toggle() {
+        if (!btn) return;
+        btn.disabled = !consent || !consent.checked;
+    }
+    if (consent) {
+        consent.addEventListener("change", toggle);
+    }
+    toggle();
+
+    if (form && consent) {
+        form.addEventListener("submit", function (e) {
+            if (!consent.checked) {
+                e.preventDefault();
+                consent.focus();
+                var help = document.getElementById("consentHelpText");
+                if (help) help.innerText = "Please confirm ownership or written permission to proceed.";
+            }
+        });
+    }
+});
+</script>
+{% endblock %}

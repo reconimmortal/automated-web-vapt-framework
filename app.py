@@ -24,14 +24,17 @@ from flask import (
 from werkzeug.exceptions import HTTPException
 
 from config import config
+from core.scan_plan import CORE_MODULES
+from core.owasp import OWASP_2025_CATEGORIES
 from core.logging_config import get_logger
 from exports.csv_exporter import export_assessment_csv
+from exports.bug_bounty_markdown import export_bug_bounty_markdown
 from exports.json_exporter import export_assessment_json
 from exports.sarif_exporter import export_assessment_sarif
 from modules.attack_surface import build_attack_surface
 from modules.database_manager import db_manager
 from modules.report_generator import generate_pdf_report
-from modules.scanner import run_assessment_async
+from modules.scanner import request_scan_stop, run_assessment_async
 from modules.security_monitor import compare_assessments
 from modules.target_validator import validate_target
 
@@ -109,6 +112,21 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         """Render security posture dashboard."""
         stats = db_manager.get_system_stats()
         recent_scans = db_manager.list_assessments(limit=10)
+        for scan in recent_scans:
+            module_results = db_manager.get_module_results(scan["id"])
+            completed = {
+                str(module.get("module_name", ""))
+                for module in module_results
+                if str(module.get("status", "")).upper() in ("SUCCESS", "WARNING")
+                and not module.get("errors")
+            }
+            scan["core_modules_ran"] = all(name in completed for name in CORE_MODULES)
+            scan_findings = db_manager.get_findings(scan["id"])
+            scan["owasp_categories"] = sorted({
+                f"{item.get('owasp_id')}: {item.get('owasp_name')}"
+                for item in scan_findings
+                if item.get("owasp_id") and item.get("owasp_name")
+            })
         return render_template("dashboard.html", stats=stats, scans=recent_scans)
 
     @app.route("/scan", methods=["GET"])
@@ -123,13 +141,62 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         ports_raw = request.form.get("ports") or config.DEFAULT_PORT_RANGE
         timeout_raw = request.form.get("timeout") or config.DEFAULT_TIMEOUT
         has_consent = bool(request.form.get("authorized_consent") or request.form.get("consent"))
+        engagement_profile = None
 
         if not target_raw and request.is_json:
-            json_data = request.json or {}
+            json_data = request.get_json(silent=True) or {}
             target_raw = json_data.get("target", "")
             ports_raw = json_data.get("ports", config.DEFAULT_PORT_RANGE)
             timeout_raw = json_data.get("timeout", config.DEFAULT_TIMEOUT)
             has_consent = bool(json_data.get("authorized_consent") or json_data.get("consent"))
+        if request.is_json:
+            engagement_profile = (request.get_json(silent=True) or {}).get("engagement_profile")
+        elif any(request.form.get(key) for key in (
+            "engagement_name", "engagement_type", "operator_name", "in_scope_domains",
+            "in_scope_ips", "out_of_scope", "authorization_reference", "policy_reference",
+            "window_start", "window_end",
+        )):
+            engagement_type = request.form.get("engagement_type", "").strip()
+            engagement_profile = {
+                "name": request.form.get("engagement_name", "").strip(),
+                "type": engagement_type,
+                "operator": request.form.get("operator_name", "").strip(),
+                "in_scope_domains": request.form.get("in_scope_domains", ""),
+                "in_scope_ips": request.form.get("in_scope_ips", ""),
+                "out_of_scope": request.form.get("out_of_scope", ""),
+                "authorization_reference": request.form.get("authorization_reference", "").strip(),
+                "policy_reference": request.form.get("policy_reference", "").strip(),
+                "window_start": request.form.get("window_start", ""),
+                "window_end": request.form.get("window_end", ""),
+                "request_rate_limit": request.form.get("request_rate_limit") or (
+                    "0.2" if engagement_type == "Bug bounty" else "1.0"
+                ),
+            }
+        if engagement_profile:
+            from core.engagement import validate_engagement_profile
+
+            profile_valid, profile_reason = validate_engagement_profile(engagement_profile, target_raw)
+            if not profile_valid:
+                db_manager.log_audit_event(
+                    event_type="ENGAGEMENT_SCOPE_CHECK",
+                    message=f"Engagement scope check failed for {target_raw}",
+                    level="WARNING",
+                    actor=str(engagement_profile.get("operator") or "UNKNOWN"),
+                    details={
+                        "operator": engagement_profile.get("operator"),
+                        "profile_name": engagement_profile.get("name"),
+                        "target": target_raw,
+                        "scope_check_result": "FAIL",
+                        "reason": profile_reason,
+                    },
+                )
+                if request.is_json or request.headers.get("Accept") == "application/json":
+                    return jsonify({"success": False, "error": profile_reason}), 403
+                return render_template(
+                    "error.html",
+                    error_title="Engagement Scope Check Failed",
+                    error_message=profile_reason,
+                ), 403
 
         val_result = validate_target(target_raw, check_dns=False)
         if not val_result.get("is_valid"):
@@ -196,6 +263,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             "ssl_check": True,
             "headers_check": True,
             "authorized_consent": has_consent,
+            "engagement_profile": engagement_profile,
         }
 
         assessment_id = db_manager.create_assessment(
@@ -217,9 +285,26 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 "assessment_id": assessment_id,
                 "target": normalized_url,
                 "status": "RUNNING",
+                "warning": (
+                    "Read the bug bounty program rules before scanning; automated scanning may be restricted."
+                    if engagement_profile and engagement_profile.get("type") == "Bug bounty"
+                    else None
+                ),
             }), 201
 
         return redirect(url_for("view_assessment", assessment_id=assessment_id))
+
+    @app.route("/assessment/<assessment_id>/stop", methods=["POST"])
+    def stop_assessment(assessment_id: str):
+        """Stop an active assessment between requests and at the next safe request boundary."""
+        assessment = db_manager.get_assessment(assessment_id)
+        if not assessment:
+            return jsonify({"success": False, "error": "Assessment not found"}), 404
+        if str(assessment.get("status", "")).upper() != "RUNNING":
+            return jsonify({"success": False, "error": "Assessment is not running"}), 409
+        if not request_scan_stop(assessment_id):
+            return jsonify({"success": False, "error": "Assessment stop signal is unavailable"}), 409
+        return jsonify({"success": True, "message": "Stop requested; the current bounded module will finish or time out."}), 202
 
     @app.route("/assessment/<assessment_id>", methods=["GET"])
     def view_assessment(assessment_id: str):
@@ -234,12 +319,19 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
 
         findings = db_manager.get_findings(assessment_id)
         module_results = db_manager.get_module_results(assessment_id)
+        completed = {
+            str(module.get("module_name", ""))
+            for module in module_results
+            if str(module.get("status", "")).upper() in ("SUCCESS", "WARNING")
+            and not module.get("errors")
+        }
 
         return render_template(
             "result.html",
             assessment=assessment,
             findings=findings,
             modules=module_results,
+            core_modules_ran=all(name in completed for name in CORE_MODULES),
         )
 
     @app.route("/findings", methods=["GET"])
@@ -247,15 +339,18 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         """Render global findings catalog across all scans."""
         severity = request.args.get("severity")
         category = request.args.get("category")
+        owasp_id = request.args.get("owasp_id")
         search = request.args.get("search")
         findings = db_manager.list_all_findings(
-            limit=100, severity=severity, category=category, search=search
+            limit=100, severity=severity, category=category, search=search, owasp_id=owasp_id
         )
         return render_template(
             "findings.html",
             findings=findings,
             severity_filter=severity,
             category_filter=category,
+            owasp_filter=owasp_id,
+            owasp_categories=OWASP_2025_CATEGORIES,
             search_query=search,
         )
 
@@ -463,6 +558,21 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         sarif_path = export_assessment_sarif(assessment, findings)
         download_name = f"assessment_{assessment_id[:8]}.sarif"
         return send_file(sarif_path, mimetype="application/json", as_attachment=True, download_name=download_name)
+
+    @app.route("/assessment/<assessment_id>/export/bug-bounty", methods=["GET"])
+    def download_bug_bounty_export(assessment_id: str):
+        """Download a Markdown template containing only Confirmed-confidence findings."""
+        assessment = db_manager.get_assessment(assessment_id)
+        if not assessment:
+            return jsonify({"success": False, "error": "Assessment not found"}), 404
+        findings = db_manager.get_findings(assessment_id)
+        markdown_path = export_bug_bounty_markdown(assessment, findings)
+        return send_file(
+            markdown_path,
+            mimetype="text/markdown",
+            as_attachment=True,
+            download_name=f"bug_bounty_findings_{assessment_id[:8]}.md",
+        )
 
     @app.route("/assessment/<assessment_id>/delete", methods=["POST"])
     def delete_assessment(assessment_id: str):

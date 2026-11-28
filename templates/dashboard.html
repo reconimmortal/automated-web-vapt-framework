@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+
+{% block title %}Security Dashboard - Web VAPT Framework{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Header -->
+    <div class="col-12 d-flex justify-content-between align-items-center">
+        <div>
+            <h1 class="h3 fw-bold text-light mb-1">
+                <i class="bi bi-speedometer2 text-cyan me-2"></i> Security Posture Dashboard
+            </h1>
+            <p class="text-muted small mb-0">High-level risk analytics and vulnerability breakdown across assessments.</p>
+        </div>
+        <a href="{{ url_for('scan_page') }}" class="btn btn-cyan">
+            <i class="bi bi-play-circle-fill me-1"></i> Start New Scan
+        </a>
+    </div>
+
+    <!-- Metric Cards -->
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card cyber-card border-cyber-border text-center p-3">
+            <div class="small text-muted font-monospace mb-1">TOTAL SCANS</div>
+            <div class="fs-2 fw-bold text-light">{{ stats.total_scans }}</div>
+        </div>
+    </div>
+
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card cyber-card border-cyber-border text-center p-3">
+            <div class="small text-muted font-monospace mb-1">AVG SECURITY</div>
+            <div class="fs-2 fw-bold text-cyan">{{ stats.avg_security_score if stats.avg_security_score is not none else '—' }}{% if stats.avg_security_score is not none %}/100{% endif %}</div>
+        </div>
+    </div>
+
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card cyber-card border-cyber-border text-center p-3">
+            <div class="small text-crimson font-monospace mb-1">CRITICAL</div>
+            <div class="fs-2 fw-bold text-crimson">{{ stats.total_critical }}</div>
+        </div>
+    </div>
+
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card cyber-card border-cyber-border text-center p-3">
+            <div class="small text-amber font-monospace mb-1">HIGH</div>
+            <div class="fs-2 fw-bold text-amber">{{ stats.total_high }}</div>
+        </div>
+    </div>
+
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card cyber-card border-cyber-border text-center p-3">
+            <div class="small text-cyan font-monospace mb-1">MEDIUM</div>
+            <div class="fs-2 fw-bold text-cyan">{{ stats.total_medium }}</div>
+        </div>
+    </div>
+
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card cyber-card border-cyber-border text-center p-3">
+            <div class="small text-emerald font-monospace mb-1">LOW / INFO</div>
+            <div class="fs-2 fw-bold text-emerald">{{ stats.total_low }}</div>
+        </div>
+    </div>
+
+    <!-- Severity Distribution Progress Bar -->
+    <div class="col-12">
+        <div class="card cyber-card border-cyber-border p-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="small font-monospace text-light"><i class="bi bi-pie-chart-fill text-cyan me-1"></i> Aggregate Finding Severity Distribution</span>
+                <span class="small font-monospace text-muted">Total Findings: {{ stats.total_findings }}</span>
+            </div>
+            {% set total_f = stats.total_findings if stats.total_findings > 0 else 1 %}
+            <div class="progress" style="height: 10px; background-color: #0b1329;">
+                <div class="progress-bar bg-danger" role="progressbar" style="width: {{ (stats.total_critical / total_f * 100)|round(1) }}%" title="Critical: {{ stats.total_critical }}"></div>
+                <div class="progress-bar bg-warning" role="progressbar" style="width: {{ (stats.total_high / total_f * 100)|round(1) }}%" title="High: {{ stats.total_high }}"></div>
+                <div class="progress-bar bg-info" role="progressbar" style="width: {{ (stats.total_medium / total_f * 100)|round(1) }}%" title="Medium: {{ stats.total_medium }}"></div>
+                <div class="progress-bar bg-success" role="progressbar" style="width: {{ (stats.total_low / total_f * 100)|round(1) }}%" title="Low/Info: {{ stats.total_low }}"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scans Table -->
+    <div class="col-12">
+        <div class="card cyber-card border-cyber-border">
+            <div class="card-header bg-transparent border-cyber-border py-3">
+                <h5 class="card-title mb-0 fw-semibold fs-6 text-light">
+                    <i class="bi bi-shield-shaded text-cyan me-2"></i> Monitored Targets & Scan History
+                </h5>
+            </div>
+            <div class="card-body p-0">
+                {% if scans %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 cyber-table font-monospace small">
+                        <thead class="table-dark text-muted">
+                            <tr>
+                                <th>ASSESSMENT ID</th>
+                                <th>TARGET</th>
+                                <th>STATUS</th>
+                                <th>RISK LEVEL</th>
+                                <th>SECURITY SCORE</th>
+                                <th>COVERAGE</th>
+                                <th>TOTAL FINDINGS</th>
+                                <th>START TIME</th>
+                                <th>ACTION</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for scan in scans %}
+                            <tr>
+                                <td class="text-muted">{{ scan.id[:8] }}...</td>
+                                <td class="text-light fw-medium">{{ scan.normalized_url }}</td>
+                                <td><span class="badge bg-cyber-badge text-light">{{ scan.status }}</span></td>
+                                <td>{% if scan.risk_level and scan.status == 'COMPLETED' %}<span class="badge badge-severity-{{ scan.risk_level|lower }}">{{ scan.risk_level }}</span>{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>
+                                <td>
+                                    {% if scan.security_score is not none and scan.assessment_status != 'PARTIAL' and (scan.assessment_coverage or 0) >= 60 and (scan.security_score != 100 or ((scan.assessment_coverage or 0) >= 80 and scan.core_modules_ran)) %}
+                                    <span class="fw-bold {% if scan.security_score >= 80 %}text-emerald{% elif scan.security_score >= 50 %}text-amber{% else %}text-crimson{% endif %}">
+                                        {{ scan.security_score }}/100
+                                    </span>
+                                    {% elif scan.assessment_status == 'PARTIAL' or (scan.assessment_coverage or 0) < 60 or (scan.security_score == 100 and (not scan.core_modules_ran or (scan.assessment_coverage or 0) < 80)) %}
+                                    <span class="text-warning small">Not scored: insufficient coverage ({{ scan.assessment_coverage or 0 }}%)</span>
+                                    {% else %}
+                                    <span class="text-muted fw-normal">--</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div class="fw-bold text-light">
+                                        {% if scan.assessment_coverage is not none %}{{ scan.assessment_coverage }}%{% else %}&mdash;{% endif %}
+                                    </div>
+<div class="small fw-semibold {% if scan.assessment_confidence == 'HIGH' %}text-success{% elif scan.assessment_confidence == 'MEDIUM' %}text-warning{% else %}text-muted{% endif %}" style="font-size: 0.72rem;">
+    Confidence: {{ scan.assessment_confidence or '—' }} &bull; Status: {{ scan.assessment_status or '—' }}
+                                    </div>
+                                    {% if scan.assessment_coverage is not none and scan.assessment_coverage < 70 %}
+                                    <div class="badge bg-danger-subtle text-danger border border-danger mt-1 text-wrap text-start font-monospace d-block" style="font-size: 0.65rem; line-height: 1.2;">
+                                        <i class="bi bi-exclamation-triangle-fill me-1"></i>PARTIAL ASSESSMENT &mdash; Security posture may not represent the complete target security state.
+                                    </div>
+                                    {% endif %}
+                                    {% if scan.owasp_categories %}
+                                    <div class="small text-cyan mt-1">{{ scan.owasp_categories|join(', ') }}</div>
+                                    {% endif %}
+                                </td>
+                                <td>{{ scan.total_findings }}</td>
+                                <td class="text-muted">{{ scan.start_time[:19].replace('T', ' ') }}</td>
+                                <td>
+                                    <a href="{{ url_for('view_assessment', assessment_id=scan.id) }}" class="btn btn-sm btn-outline-cyan py-0 px-2">
+                                        Details
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="p-5 text-center text-muted">
+                    <p class="mb-0">No scans recorded. Start an assessment from the launchpad.</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
