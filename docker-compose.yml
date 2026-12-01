@@ -1,0 +1,27 @@
+services:
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:5000:5000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in the shell before starting Compose}
+      AUTHORIZED_LAB_MODE: ${AUTHORIZED_LAB_MODE:-false}
+      DATABASE_URL: sqlite:////app/database/webvapt.db
+    volumes:
+      - webvapt-database:/app/database
+      - webvapt-reports:/app/reports
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=3).read()"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  webvapt-database:
+  webvapt-reports:
