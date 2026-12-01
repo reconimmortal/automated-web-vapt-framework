@@ -264,6 +264,18 @@ CREATE TABLE IF NOT EXISTS retests (
     FOREIGN KEY (assessment_id) REFERENCES assessments (id) ON DELETE CASCADE
 );
 
+-- Human-reviewed finding dispositions, scoped to a normalized target and fingerprint
+CREATE TABLE IF NOT EXISTS finding_reviews (
+    target TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('FALSE_POSITIVE', 'ACCEPTED_RISK')),
+    reviewer TEXT NOT NULL,
+    note TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (target, fingerprint)
+);
+
 -- Audit / Framework Event Log Table
 CREATE TABLE IF NOT EXISTS audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

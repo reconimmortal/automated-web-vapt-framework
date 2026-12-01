@@ -158,6 +158,7 @@ def apply_migrations(conn: sqlite3.Connection) -> None:
     CREATE INDEX IF NOT EXISTS idx_clients_name ON clients(name);
     CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id);
     CREATE INDEX IF NOT EXISTS idx_retests_fingerprint ON retests(finding_fingerprint);
+    CREATE INDEX IF NOT EXISTS idx_finding_reviews_fingerprint ON finding_reviews(fingerprint);
     """
     try:
         conn.executescript(indices_sql)

@@ -16,7 +16,7 @@ from database.db import db_session, get_db_connection, init_db
 from core.exceptions import DatabaseError
 from core.logging_config import get_logger
 from core.redaction import redact_sensitive_data, safe_json_dumps
-from core.scan_plan import CORE_MODULES
+from core.scan_plan import CORE_MODULES, MODULE_ORDER
 
 logger = get_logger("database_manager")
 
@@ -508,16 +508,22 @@ class DatabaseManager:
     ) -> List[Dict[str, Any]]:
         """Retrieve all findings for a given assessment with parsed metadata."""
         params: List[Any] = [assessment_id]
-        where_clause = "WHERE assessment_id = ?"
+        where_clause = "WHERE f.assessment_id = ?"
         if severity:
-            where_clause += " AND severity = ?"
+            where_clause += " AND f.severity = ?"
             params.append(severity.upper())
 
         query = f"""
-            SELECT * FROM findings
+            SELECT f.*, r.decision AS human_review_decision,
+                   r.reviewer AS human_review_reviewer, r.note AS human_review_note,
+                   r.updated_at AS human_reviewed_at
+            FROM findings AS f
+            JOIN assessments AS a ON a.id = f.assessment_id
+            LEFT JOIN finding_reviews AS r
+              ON r.target = a.normalized_url AND r.fingerprint = f.fingerprint
             {where_clause}
             ORDER BY
-                CASE severity
+                CASE f.severity
                     WHEN 'CRITICAL' THEN 1
                     WHEN 'HIGH' THEN 2
                     WHEN 'MEDIUM' THEN 3
@@ -540,11 +546,115 @@ class DatabaseManager:
                             item["source_modules"] = []
                     else:
                         item["source_modules"] = []
+                    item["reviewed_by_human"] = bool(item.get("human_review_decision"))
                     results.append(item)
                 return results
         except Exception as e:
             logger.error(f"Failed to get findings for {assessment_id}: {e}")
             raise DatabaseError(f"Get findings failed: {e}") from e
+
+    def save_finding_review(
+        self,
+        target: str,
+        fingerprint: str,
+        decision: str,
+        reviewer: str,
+        note: str,
+    ) -> None:
+        """Store a human disposition for one target/fingerprint pair."""
+        from modules.target_validator import normalize_target
+
+        normalized_target = normalize_target(target)
+        normalized_decision = str(decision or "").strip().upper().replace(" ", "_")
+        if normalized_decision not in {"FALSE_POSITIVE", "ACCEPTED_RISK"}:
+            raise ValueError("Decision must be FALSE_POSITIVE or ACCEPTED_RISK.")
+        if not str(fingerprint or "").strip():
+            raise ValueError("A finding fingerprint is required.")
+        if not str(reviewer or "").strip() or not str(note or "").strip():
+            raise ValueError("Reviewer name and review note are required.")
+
+        now = datetime.now(timezone.utc).isoformat()
+        query = """
+            INSERT INTO finding_reviews (
+                target, fingerprint, decision, reviewer, note, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(target, fingerprint) DO UPDATE SET
+                decision = excluded.decision,
+                reviewer = excluded.reviewer,
+                note = excluded.note,
+                updated_at = excluded.updated_at;
+        """
+        try:
+            with db_session(self._resolved_db_path) as conn:
+                conn.execute(
+                    query,
+                    (
+                        normalized_target,
+                        str(fingerprint).strip(),
+                        normalized_decision,
+                        redact_sensitive_data(str(reviewer).strip()),
+                        redact_sensitive_data(str(note).strip()),
+                        now,
+                        now,
+                    ),
+                )
+        except Exception as e:
+            logger.error("Failed to save finding review for %s: %s", fingerprint, e)
+            raise DatabaseError(f"Save finding review failed: {e}") from e
+
+    def apply_finding_reviews(
+        self,
+        findings: List[Dict[str, Any]],
+        target: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Attach target-scoped human dispositions to findings before scoring."""
+        if not findings:
+            return []
+        from modules.target_validator import normalize_target
+
+        target_by_fingerprint = {}
+        for finding in findings:
+            fingerprint = finding.get("fingerprint")
+            finding_target = finding.get("target") or target
+            if fingerprint and finding_target:
+                normalized = normalize_target(str(finding_target))
+                target_by_fingerprint.setdefault(normalized, []).append(str(fingerprint))
+
+        review_map = {}
+        try:
+            with db_session(self._resolved_db_path) as conn:
+                for normalized_target, fingerprints in target_by_fingerprint.items():
+                    placeholders = ",".join("?" for _ in fingerprints)
+                    rows = conn.execute(
+                        f"""SELECT fingerprint, decision, reviewer, note, updated_at
+                            FROM finding_reviews
+                            WHERE target = ? AND fingerprint IN ({placeholders})""",
+                        (normalized_target, *fingerprints),
+                    ).fetchall()
+                    for row in rows:
+                        review_map[(normalized_target, row["fingerprint"])] = dict(row)
+        except Exception as e:
+            logger.error("Failed to attach human finding reviews: %s", e)
+            raise DatabaseError(f"Attach finding reviews failed: {e}") from e
+
+        reviewed = []
+        for finding in findings:
+            item = dict(finding)
+            fingerprint = item.get("fingerprint")
+            finding_target = item.get("target") or target
+            if fingerprint and finding_target:
+                normalized = normalize_target(str(finding_target))
+                review = review_map.get((normalized, str(fingerprint)))
+                if review:
+                    item.update({
+                        "human_review_decision": review["decision"],
+                        "human_review_reviewer": review["reviewer"],
+                        "human_review_note": review["note"],
+                        "human_reviewed_at": review["updated_at"],
+                        "reviewed_by_human": True,
+                    })
+            reviewed.append(item)
+        return reviewed
 
     def list_all_findings(
         self,
@@ -686,7 +796,38 @@ class DatabaseManager:
                             item["warnings"] = json.loads(item["warnings_json"])
                         except Exception:
                             item["warnings"] = []
+                    if not isinstance(item.get("data"), dict):
+                        item["data"] = {}
+                    for field_name in ("errors", "warnings"):
+                        field_value = item.get(field_name) or []
+                        if isinstance(field_value, str):
+                            field_value = [field_value]
+                        item[field_name] = field_value if isinstance(field_value, list) else []
+                    status = str(item.get("status", "")).upper().replace("_", " ").strip()
+                    if status == "FAILED":
+                        status = "ERROR"
+                    elif status in ("TIMEOUT", "TIMEDOUT"):
+                        status = "TIMED OUT"
+                    elif status == "WARNING":
+                        status = "SUCCESS"
+                    elif status == "SKIPPED" or status.startswith("NOT RUN "):
+                        status = "NOT RUN"
+                    elif status in ("NOT APPLICABLE", "N/A"):
+                        status = "NOT APPLICABLE"
+                    item["status"] = status
+                    if status in ("ERROR", "TIMED OUT", "NOT RUN", "NOT APPLICABLE"):
+                        notes = item["errors"] or item["warnings"]
+                        if not notes and item["data"].get("reason"):
+                            notes = [str(item["data"]["reason"])]
+                        if not notes:
+                            notes = ["No execution reason recorded (legacy result)."]
+                        if status == "NOT APPLICABLE":
+                            item["warnings"] = notes
+                        else:
+                            item["errors"] = notes
                     results.append(item)
+                order = {name: index for index, name in enumerate(MODULE_ORDER)}
+                results.sort(key=lambda item: order.get(str(item.get("module_name", "")), len(order)))
                 return results
         except Exception as e:
             logger.error(f"Failed to get module results for {assessment_id}: {e}")
@@ -1204,7 +1345,7 @@ class DatabaseManager:
                                     FROM assessment_modules
                                     WHERE assessment_id = assessments.id
                                         AND module_name IN ({core_placeholders})
-                                        AND status IN ('SUCCESS', 'WARNING')
+                                        AND status = 'SUCCESS'
                                         AND COALESCE(errors_json, '[]') = '[]'
                                 ) = {len(CORE_MODULES)}
                             )

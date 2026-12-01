@@ -26,7 +26,7 @@ from core.logging_config import get_logger
 from core.models import ModuleResult, TargetInfo
 from core.normalizer import normalize_and_validate_finding
 from core.risk_engine import calculate_risk_profile
-from core.scan_plan import CORE_MODULES, MODULE_TIMEOUT_SECONDS
+from core.scan_plan import CORE_MODULES, MODULE_ORDER, MODULE_TIMEOUT_SECONDS
 from core.validators import normalize_target, validate_target
 from exports.csv_exporter import export_assessment_csv
 from exports.json_exporter import export_assessment_json
@@ -82,7 +82,7 @@ CONNECTIVITY_TIMEOUT_MESSAGE = (
 
 # Per-request read cap applied to every stage module during a web scan. Endpoints that
 # are slow to respond (but reachable) must not let a single module consume the entire
-# 60-second assessment budget with one hanging request. Connect remains 5s and the
+# configured assessment budget with one hanging request. Connect remains 5s and the
 # absolute read ceiling (15s) is never exceeded — this is simply a tighter default.
 SCAN_READ_TIMEOUT_CAP = 8
 
@@ -194,6 +194,32 @@ def _run_with_deadline(
     return True, box.get("value")
 
 
+def _message_list(value: Any) -> List[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, (list, tuple, set)):
+        return [str(item) for item in value if str(item)]
+    return [str(value)]
+
+
+def _normalize_module_status(status: Any, succeeded: bool, errors: List[str]) -> str:
+    raw_status = getattr(status, "value", status)
+    normalized = str(raw_status or "").strip().upper().replace("_", " ")
+    if normalized in ("NOT APPLICABLE", "N/A"):
+        return "NOT APPLICABLE"
+    if normalized in ("TIMED OUT", "TIMEOUT", "TIMEDOUT"):
+        return "TIMED OUT"
+    if normalized == "NOT RUN" or normalized.startswith("NOT RUN "):
+        return "NOT RUN"
+    if normalized == "SKIPPED":
+        return "NOT RUN"
+    if normalized in ("ERROR", "FAILED") or errors or not succeeded:
+        return "ERROR"
+    return "SUCCESS"
+
+
 def execute_pipeline(
     assessment_id: str,
     target: str,
@@ -223,7 +249,7 @@ def execute_pipeline(
     timeout = min(int(timeout or config.DEFAULT_TIMEOUT), SCAN_READ_TIMEOUT_CAP)
     ports = opts.get("ports", config.DEFAULT_PORT_RANGE)
     profile = str(opts.get("profile", opts.get("scan_profile", "STANDARD"))).upper()
-    max_duration = int(opts.get("max_duration", config.MAX_SCAN_DURATION or 60) or 60)
+    max_duration = int(opts.get("max_duration", config.MAX_SCAN_DURATION or 900) or 900)
 
     def notify(stage: str, msg: str):
         logger.info(f"[{assessment_id[:8]}] [{stage}] {msg}")
@@ -240,7 +266,7 @@ def execute_pipeline(
         _SCAN_STOP_EVENTS[assessment_id] = global_stop_event
 
     def deadline_exceeded() -> bool:
-        return time.monotonic() > deadline
+        return time.monotonic() >= deadline
 
     try:
         return _assess(
@@ -597,11 +623,6 @@ def _assess(
             ["QUICK", "STANDARD", "DEEP", "API", "AUTHENTICATED"],
         ),
         (
-            "Reconnaissance & OSINT",
-            lambda stage_timeout: run_reconnaissance(normalized_url, timeout=stage_timeout),
-            ["QUICK", "STANDARD", "DEEP", "API", "AUTHENTICATED", "MONITORING"],
-        ),
-        (
             "WAF & Perimeter Defense",
             lambda stage_timeout: run_waf_detection(normalized_url, timeout=stage_timeout),
             ["QUICK", "STANDARD", "DEEP", "API", "AUTHENTICATED", "MONITORING"],
@@ -612,14 +633,9 @@ def _assess(
             ["STANDARD", "DEEP"],
         ),
         (
-            "Threat Intelligence & Reputation",
-            lambda stage_timeout: run_threat_intelligence(normalized_url, timeout=stage_timeout),
-            ["STANDARD", "DEEP", "MONITORING"],
-        ),
-        (
-            "CVE Correlation & Intelligence",
-            run_cve_correlation,
-            ["STANDARD", "DEEP"],
+            "Reconnaissance & OSINT",
+            lambda stage_timeout: run_reconnaissance(normalized_url, timeout=stage_timeout),
+            ["QUICK", "STANDARD", "DEEP", "API", "AUTHENTICATED", "MONITORING"],
         ),
         (
             "Subdomain Enumeration",
@@ -628,6 +644,16 @@ def _assess(
                 timeout=stage_timeout,
                 scope_profile=opts.get("engagement_profile"),
             ),
+            ["STANDARD", "DEEP"],
+        ),
+        (
+            "Threat Intelligence & Reputation",
+            lambda stage_timeout: run_threat_intelligence(normalized_url, timeout=stage_timeout),
+            ["STANDARD", "DEEP", "MONITORING"],
+        ),
+        (
+            "CVE Correlation & Intelligence",
+            run_cve_correlation,
             ["STANDARD", "DEEP"],
         ),
     ]
@@ -641,7 +667,7 @@ def _assess(
         if name == "Port & Service Discovery" and not port_scan_enabled:
             module_records.append({
                 "module_name": name,
-                "status": "NOT_APPLICABLE",
+                "status": "NOT APPLICABLE",
                 "duration_seconds": 0.0,
                 "data": {"reason": "port_scan_disabled"},
                 "errors": [],
@@ -650,7 +676,7 @@ def _assess(
             db_manager.save_module_result(
                 assessment_id=assessment_id,
                 module_name=name,
-                status="NOT_APPLICABLE",
+                status="NOT APPLICABLE",
                 duration_seconds=0.0,
                 data={"reason": "port_scan_disabled"},
                 warnings=["Port scanning is opt-in and was disabled."],
@@ -669,7 +695,7 @@ def _assess(
                 scope_reason = "Subdomain enumeration not run: an explicit wildcard subdomain scope is required."
                 module_records.append({
                     "module_name": name,
-                    "status": "NOT_APPLICABLE",
+                    "status": "NOT APPLICABLE",
                     "duration_seconds": 0.0,
                     "data": {"reason": "wildcard_scope_required"},
                     "errors": [],
@@ -678,7 +704,7 @@ def _assess(
                 db_manager.save_module_result(
                     assessment_id=assessment_id,
                     module_name=name,
-                    status="NOT_APPLICABLE",
+                    status="NOT APPLICABLE",
                     duration_seconds=0.0,
                     data={"reason": "wildcard_scope_required"},
                     warnings=[scope_reason],
@@ -691,18 +717,21 @@ def _assess(
             profile_excluded_stages.append(name)
 
     total_stages = len(stages)
-    planned_stage_count = total_stages + len(profile_excluded_stages)
-    max_duration = int(opts.get("max_duration", config.MAX_SCAN_DURATION or 60) or 60)
+    planned_stage_count = len(all_stages)
+    max_duration = int(opts.get("max_duration", config.MAX_SCAN_DURATION or 900) or 900)
     executed_stages: set = set()
-    completed_stages = 0
+    completed_stages = sum(
+        1 for module in module_records
+        if str(module.get("status", "")).upper().replace("_", " ") in ("SUCCESS", "NOT APPLICABLE")
+    )
     time_limit_reason: Optional[str] = None
     for idx, (stage_name, stage_func) in enumerate(stages, 1):
         if global_stop_event.is_set():
-            time_limit_reason = "Not run (scan stopped): the operator requested cancellation."
+            time_limit_reason = "NOT RUN (scan stopped): the operator requested cancellation."
             break
         if deadline_exceeded():
             time_limit_reason = (
-                f"Not run (time limit): the overall {max_duration}s scan limit was reached before this module started."
+                f"NOT RUN (time limit reached): the overall {max_duration}s scan limit was reached before this module started."
             )
             break
 
@@ -718,7 +747,12 @@ def _assess(
         notify(stage_name, f"Executing security audit stage [{idx}/{total_stages}]: {stage_name}...")
         module_cap = float(MODULE_TIMEOUT_SECONDS.get(stage_name, SCAN_READ_TIMEOUT_CAP))
         module_timeout = max(0.1, min(float(timeout), module_cap))
-        remaining_time = max(0.1, deadline - time.monotonic())
+        remaining_time = deadline - time.monotonic()
+        if remaining_time <= 0:
+            time_limit_reason = (
+                f"NOT RUN (time limit reached): the overall {max_duration}s scan limit was reached before this module started."
+            )
+            break
         stage_budget = min(module_timeout, remaining_time)
         module_cancel = threading.Event()
         module_started = time.monotonic()
@@ -745,14 +779,14 @@ def _assess(
                 db_manager.save_module_result(
                     assessment_id=assessment_id,
                     module_name=stage_name,
-                    status="TIMED_OUT",
+                    status="TIMED OUT",
                     duration_seconds=module_duration,
                     data={},
                     errors=[timeout_msg],
                 )
                 module_records.append({
                     "module_name": stage_name,
-                    "status": "TIMED_OUT",
+                    "status": "TIMED OUT",
                     "duration_seconds": module_duration,
                     "data": {},
                     "errors": [timeout_msg],
@@ -762,7 +796,7 @@ def _assess(
                 notify(stage_name, timeout_msg)
                 if overall_limit_hit:
                     time_limit_reason = (
-                        f"Not run (time limit): the overall {max_duration}s scan limit was reached while "
+                        f"NOT RUN (time limit reached): the overall {max_duration}s scan limit was reached while "
                         f"running '{stage_name}'."
                     )
                     break
@@ -784,20 +818,25 @@ def _assess(
                     "warnings": [],
                     "execution_time_seconds": 0.0,
                 }
-            errors = mod_result.get("errors", [])
-            warnings = mod_result.get("warnings", [])
-
-            status = mod_result.get("status")
-            if not status:
-                if not mod_result.get("success"):
-                    status = "FAILED" if not mod_result.get("data") else "WARNING"
-                elif errors:
-                    status = "WARNING"
-                else:
-                    status = "SUCCESS"
+            errors = _message_list(mod_result.get("errors"))
+            warnings = _message_list(mod_result.get("warnings"))
+            data = mod_result.get("data")
+            if not isinstance(data, dict):
+                data = {}
+            status = _normalize_module_status(
+                mod_result.get("status"),
+                bool(mod_result.get("success")),
+                errors,
+            )
+            if status == "NOT APPLICABLE" and not errors and not warnings:
+                reason = data.get("reason") or "Module determined that this check does not apply to the target."
+                warnings = [str(reason)]
+            if status == "NOT RUN" and not errors and not warnings:
+                errors = ["Module reported NOT RUN without a reason."]
+            if status == "ERROR" and not errors:
+                errors = ["Module reported failure without an error message."]
 
             duration = module_duration
-            data = mod_result.get("data", {})
             raw_findings = mod_result.get("findings", [])
 
             # Extract detected technologies for CVE correlation
@@ -837,7 +876,7 @@ def _assess(
                 warnings=warnings,
             )
             executed_stages.add(stage_name)
-            if status in ("SUCCESS", "WARNING") and not errors:
+            if status in ("SUCCESS", "NOT APPLICABLE"):
                 completed_stages += 1
             notify(stage_name, f"Stage completed in {duration:.2f}s ({len(validated_stage_findings)} findings)")
 
@@ -847,14 +886,14 @@ def _assess(
             db_manager.save_module_result(
                 assessment_id=assessment_id,
                 module_name=stage_name,
-                status="FAILED",
+                status="ERROR",
                 duration_seconds=module_duration,
                 data={},
                 errors=[str(e)],
             )
             module_records.append({
                 "module_name": stage_name,
-                "status": "FAILED",
+                "status": "ERROR",
                 "duration_seconds": module_duration,
                 "data": {},
                 "errors": [str(e)],
@@ -862,7 +901,7 @@ def _assess(
             executed_stages.add(stage_name)
             notify(stage_name, f"Stage failed: {e}")
 
-        post_coverage = round((completed_stages / max(1, total_stages)) * 100.0, 1)
+        post_coverage = round((completed_stages / max(1, planned_stage_count)) * 100.0, 1)
         db_manager.update_assessment(
             assessment_id,
             status="RUNNING",
@@ -872,11 +911,8 @@ def _assess(
         notify("PROGRESS", f"Stage {idx}/{total_stages} persisted. Running coverage: {post_coverage}%")
     # Preserve a row for each planned module that did not start before the global limit.
     if time_limit_reason:
-        not_run_status = (
-            "NOT RUN (TIME LIMIT)"
-            if "time limit" in time_limit_reason.lower()
-            else "NOT RUN (STOPPED)"
-        )
+        not_run_status = "NOT RUN"
+        reason_code = "overall_time_limit" if "time limit" in time_limit_reason.lower() else "operator_stop"
         for skipped_name, _skipped_func in stages:
             if skipped_name in executed_stages:
                 continue
@@ -885,23 +921,23 @@ def _assess(
                 module_name=skipped_name,
                 status=not_run_status,
                 duration_seconds=0.0,
-                data={"reason": "overall_time_limit"},
+                data={"reason": reason_code},
                 errors=[time_limit_reason],
             )
             module_records.append({
                 "module_name": skipped_name,
                 "status": not_run_status,
                 "duration_seconds": 0.0,
-                "data": {"reason": "overall_time_limit"},
+                "data": {"reason": reason_code},
                 "errors": [time_limit_reason],
             })
         notify("SCOPE", time_limit_reason)
 
     for excluded_name in profile_excluded_stages:
-        profile_reason = f"Not run: excluded by the selected {profile} scan profile."
+        profile_reason = f"NOT RUN: excluded by the selected {profile} scan profile."
         module_records.append({
             "module_name": excluded_name,
-            "status": "NOT RUN (PROFILE)",
+            "status": "NOT RUN",
             "duration_seconds": 0.0,
             "data": {"reason": "profile_excluded"},
             "errors": [profile_reason],
@@ -910,11 +946,14 @@ def _assess(
         db_manager.save_module_result(
             assessment_id=assessment_id,
             module_name=excluded_name,
-            status="NOT RUN (PROFILE)",
+            status="NOT RUN",
             duration_seconds=0.0,
             data={"reason": "profile_excluded"},
             errors=[profile_reason],
         )
+
+    module_order = {name: index for index, name in enumerate(MODULE_ORDER)}
+    module_records.sort(key=lambda module: module_order.get(str(module.get("module_name", "")), len(module_order)))
 
     # Stage: Attack Surface Mapping
     notify("ATTACK_SURFACE", "Synthesizing external attack surface topology...")
@@ -934,6 +973,7 @@ def _assess(
         status="RUNNING",
         current_module="Risk calculation",
     )
+    all_findings = db_manager.apply_finding_reviews(all_findings, target=normalized_url)
     risk_profile = calculate_risk_profile(all_findings, module_results=module_records)
     deduped_findings = risk_profile["deduplicated_findings"]
 
@@ -1075,7 +1115,7 @@ def _fail_timeout(
     opts: Dict[str, Any],
 ) -> Dict[str, Any]:
     """Mark the assessment FAILED because the overall scan deadline was exceeded."""
-    max_duration = int(opts.get("max_duration", config.MAX_SCAN_DURATION or 60) or 60)
+    max_duration = int(opts.get("max_duration", config.MAX_SCAN_DURATION or 900) or 900)
     error_message = (
         f"Scan timed out after {max_duration} seconds. The target was too slow or unresponsive "
         "and the assessment was stopped to avoid an indefinite hang. Check network access and server logs."

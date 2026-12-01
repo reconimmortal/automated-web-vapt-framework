@@ -7,19 +7,22 @@ complete with executive summary, risk metric cards, finding details, and remedia
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from config import config
 from core.scan_plan import CORE_MODULES
 from core.owasp import OWASP_2025_CATEGORIES, OWASP_COVERAGE, OWASP_VERSION
+from core.owasp import map_finding_to_owasp
 from core.redaction import redact_sensitive_data
 from modules.common import get_logger
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.graphics.shapes import Drawing, Rect, String
 from reportlab.platypus import (
     HRFlowable,
     KeepTogether,
@@ -63,6 +66,49 @@ def _escape_xml(text: Any) -> str:
     return s
 
 
+def _local_datetime(value: Any) -> str:
+    if not value:
+        return "Not recorded"
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed.astimezone().strftime("%Y-%m-%d %I:%M:%S %p %Z")
+    except (TypeError, ValueError):
+        return str(value)
+
+
+class _NumberedCanvas(Canvas):
+    def __init__(self, *args: Any, assessment_id: str, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.assessment_id = assessment_id
+        self._saved_page_states: List[Dict[str, Any]] = []
+
+    def showPage(self) -> None:
+        self._saved_page_states.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self) -> None:
+        page_total = len(self._saved_page_states)
+        for state in self._saved_page_states:
+            self.__dict__.update(state)
+            self._draw_running_header_footer(page_total)
+            super().showPage()
+        super().save()
+
+    def _draw_running_header_footer(self, page_total: int) -> None:
+        width, height = self._pagesize
+        self.saveState()
+        self.setStrokeColor(colors.HexColor("#cbd5e1"))
+        self.line(36, height - 28, width - 36, height - 28)
+        self.setFont("Helvetica", 7)
+        self.setFillColor(colors.HexColor("#475569"))
+        self.drawString(36, height - 22, "Web VAPT Framework | Security Assessment")
+        self.drawRightString(width - 36, height - 22, f"Assessment ID: {self.assessment_id}")
+        self.line(36, 28, width - 36, 28)
+        self.drawString(36, 16, "Confidential")
+        self.drawRightString(width - 36, 16, f"Page {self._pageNumber} of {page_total}")
+        self.restoreState()
+
+
 def generate_pdf_report(
     assessment: Dict[str, Any],
     findings: List[Dict[str, Any]],
@@ -85,6 +131,10 @@ def generate_pdf_report(
     config.REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     scan_id = assessment.get("id", "unknown")
     short_id = str(scan_id)[:8]
+    options = assessment.get("options") if isinstance(assessment.get("options"), dict) else {}
+    engagement = options.get("engagement_profile") if isinstance(options.get("engagement_profile"), dict) else {}
+    auth_id = engagement.get("authorization_reference") or assessment.get("authorization_id") or "Not recorded"
+    scan_profile = assessment.get("scan_profile") or options.get("scan_profile") or "STANDARD"
 
     if output_path:
         target_file = Path(output_path)
@@ -96,8 +146,8 @@ def generate_pdf_report(
         pagesize=letter,
         leftMargin=36,
         rightMargin=36,
-        topMargin=36,
-        bottomMargin=36,
+        topMargin=50,
+        bottomMargin=42,
     )
 
     styles = getSampleStyleSheet()
@@ -165,17 +215,21 @@ def generate_pdf_report(
     )
     story.append(Spacer(1, 10))
     story.append(HRFlowable(width="100%", thickness=2, color=CYAN_PRIMARY, spaceAfter=15))
-    story.append(Paragraph("<b>AUTHORIZED ASSESSMENT REPORT</b>", style_heading))
-    story.append(Paragraph(f"<b>Target:</b> {_escape_xml(assessment.get('normalized_url') or assessment.get('target', 'N/A'))}", style_body))
+    story.append(Paragraph("<b>CONFIDENTIAL - AUTHORIZED ASSESSMENT REPORT</b>", style_heading))
+    story.append(Paragraph(f"<b>Target:</b> {_escape_xml(redact_sensitive_data(assessment.get('normalized_url') or assessment.get('target', 'N/A')))}", style_body))
     story.append(Paragraph(f"<b>Assessment ID:</b> {_escape_xml(str(scan_id))}", style_body))
-    story.append(Paragraph(f"<b>Generated:</b> {_escape_xml(datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'))}", style_body))
+    story.append(Paragraph(f"<b>Prepared by:</b> Logeshwaran", style_body))
+    story.append(Paragraph(f"<b>Scan profile:</b> {_escape_xml(str(scan_profile))}", style_body))
+    story.append(Paragraph(f"<b>Authorization reference:</b> {_escape_xml(str(auth_id))}", style_body))
+    story.append(Paragraph(f"<b>Assessment window:</b> {_escape_xml(_local_datetime(assessment.get('start_time')))} to {_escape_xml(_local_datetime(assessment.get('end_time')))}", style_body))
+    story.append(Paragraph(f"<b>Generated (local time):</b> {_escape_xml(datetime.now().astimezone().strftime('%Y-%m-%d %I:%M:%S %p %Z'))}", style_body))
     story.append(PageBreak())
 
     # 2. Executive Assessment Overview Table
     # Only surface real database values. Non-terminal or missing metrics render as "—"
     # instead of fabricating 100/100, 100% coverage, HIGH confidence, or COMPLETE.
-    start_time = assessment.get("start_time", "")[:19].replace("T", " ")
-    end_time = (assessment.get("end_time") or "In Progress")[:19].replace("T", " ")
+    start_time = _local_datetime(assessment.get("start_time"))
+    end_time = _local_datetime(assessment.get("end_time")) if assessment.get("end_time") else "In Progress"
     risk_level = (assessment.get("risk_level") or "N/A").upper()
     sec_score = assessment.get("security_score")
     assessment_status_db = str(assessment.get("status", "")).upper()
@@ -211,14 +265,12 @@ def generate_pdf_report(
             status = assessment_status_db or "IN PROGRESS"
         warning = None
 
-    auth_id = assessment.get("authorization_id") or "LAB/DEMO (Pre-Authorized)"
-    scan_profile = assessment.get("scan_profile", "STANDARD")
     raw_target = _escape_xml(redact_sensitive_data(assessment.get("target", "N/A")))
     normalized_target = _escape_xml(redact_sensitive_data(assessment.get("normalized_url", raw_target)))
     module_names_completed = {
         str(module.get("module_name", ""))
         for module in (modules or [])
-        if str(module.get("status", "")).upper() in ("SUCCESS", "WARNING")
+        if str(module.get("status", "")).upper().replace("_", " ") == "SUCCESS"
         and not module.get("errors")
     }
     all_core_modules_ran = all(name in module_names_completed for name in CORE_MODULES)
@@ -354,7 +406,81 @@ def generate_pdf_report(
     low_cnt = risk_data.get("low_count", 0)
     info_cnt = risk_data.get("info_count", 0)
 
-    story.append(Paragraph(f"{sec_idx}. Executive Security Metrics &amp; Scope Coverage", style_heading))
+    story.append(Paragraph(f"{sec_idx}. Executive Summary", style_heading))
+    sec_idx += 1
+    story.append(Paragraph(
+        f"This first-pass assessment is <b>{_escape_xml(status)}</b>, with "
+        f"<b>{_escape_xml(str(coverage if coverage is not None else 'Not recorded'))}%</b> module coverage. "
+        f"Automated modules recorded {crit_cnt} critical, {high_cnt} high, {med_cnt} medium, "
+        f"{low_cnt} low, and {info_cnt} informational findings. This is not a completeness claim; "
+        "manual review remains necessary for access control and business logic.",
+        style_body,
+    ))
+    if score_unavailable:
+        story.append(Paragraph(
+            f"<b>Security posture score:</b> Not scored because coverage/status is insufficient "
+            f"({coverage if coverage is not None else 'unknown'}%).",
+            style_body,
+        ))
+    severity_chart = Drawing(450, 94)
+    severity_values = [
+        ("Critical", crit_cnt, SEVERITY_COLORS["CRITICAL"]),
+        ("High", high_cnt, SEVERITY_COLORS["HIGH"]),
+        ("Medium", med_cnt, SEVERITY_COLORS["MEDIUM"]),
+        ("Low", low_cnt, SEVERITY_COLORS["LOW"]),
+        ("Informational", info_cnt, SEVERITY_COLORS["INFO"]),
+    ]
+    max_count = max((value for _, value, _ in severity_values), default=0) or 1
+    for row_index, (label, value, color) in enumerate(severity_values):
+        y = 76 - row_index * 17
+        severity_chart.add(String(0, y, label, fontName="Helvetica", fontSize=8, fillColor=DARK_BG))
+        severity_chart.add(Rect(85, y - 2, 300 * value / max_count, 10, fillColor=color, strokeColor=None))
+        severity_chart.add(String(395, y, str(value), fontName="Helvetica-Bold", fontSize=8, fillColor=DARK_BG))
+    story.append(severity_chart)
+    story.append(Paragraph(
+        "<b>Key takeaways</b><br/>"
+        "&bull; Results describe only the modules that completed for this target and time window.<br/>"
+        "&bull; A clean or informational-only result does not establish that the application is secure.<br/>"
+        "&bull; Manually test authorization boundaries, authenticated workflows, and business logic.",
+        style_body,
+    ))
+    story.append(Spacer(1, 8))
+    story.append(Paragraph(f"{sec_idx}. Scope and Methodology", style_heading))
+    sec_idx += 1
+
+    def as_display_list(value: Any) -> str:
+        if isinstance(value, str):
+            entries = [item.strip() for item in value.replace(",", "\n").splitlines() if item.strip()]
+        elif isinstance(value, (list, tuple, set)):
+            entries = [str(item).strip() for item in value if str(item).strip()]
+        else:
+            entries = []
+        return ", ".join(entries) if entries else "Not separately recorded"
+
+    testing_window = "Not recorded"
+    if engagement.get("window_start") or engagement.get("window_end"):
+        testing_window = (
+            f"{engagement.get('window_start') or 'Not recorded'} to "
+            f"{engagement.get('window_end') or 'Not recorded'}"
+        )
+    module_names_used = sorted({
+        str(module.get("module_name"))
+        for module in (modules or [])
+        if str(module.get("status", "")).upper().replace("_", " ") not in ("NOT RUN", "SKIPPED")
+    })
+    story.append(Paragraph(
+        f"<b>In-scope domains:</b> {_escape_xml(as_display_list(engagement.get('in_scope_domains')))}<br/>"
+        f"<b>In-scope IPs:</b> {_escape_xml(as_display_list(engagement.get('in_scope_ips')))}<br/>"
+        f"<b>Out-of-scope:</b> {_escape_xml(as_display_list(engagement.get('out_of_scope')))}<br/>"
+        f"<b>Testing window:</b> {_escape_xml(testing_window)}<br/>"
+        f"<b>Profile:</b> {_escape_xml(str(scan_profile))}<br/>"
+        f"<b>Standards:</b> OWASP Top 10:{OWASP_VERSION}; OWASP WSTG v4.2<br/>"
+        "<b>Method:</b> Passive or low-impact, read-only checks; no exploit payloads or destructive testing.<br/>"
+        f"<b>Modules recorded:</b> {_escape_xml(as_display_list(module_names_used))}",
+        style_body,
+    ))
+    story.append(Spacer(1, 8))
+    story.append(Paragraph(f"{sec_idx}. Severity Summary and Coverage", style_heading))
     sec_idx += 1
     breakdown_data = [
         ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "IN-SCOPE CONFIRMED", "COVERAGE"],
@@ -520,8 +646,13 @@ def generate_pdf_report(
             card_elements.append(Spacer(1, 4))
 
         meta_items = []
-        if finding.get("owasp"):
-            meta_items.append(f"<b>OWASP:</b> {_escape_xml(finding['owasp'])}")
+        mapped_id, mapped_name = map_finding_to_owasp(
+            f"{finding.get('category', '')} {finding.get('title', '')}"
+        )
+        meta_items.append(
+            f"<b>OWASP Top 10:{OWASP_VERSION}:</b> "
+            f"{_escape_xml(f'{mapped_id}:{OWASP_VERSION} {mapped_name}')}"
+        )
         if finding.get("wstg_id"):
             meta_items.append(f"<b>WSTG:</b> {_escape_xml(finding['wstg_id'])}")
         if finding.get("cve"):
@@ -534,8 +665,7 @@ def generate_pdf_report(
             meta_items.append(f"<b>EPSS:</b> {float(finding['epss_percentile'])*100:.1f}%")
         if finding.get("confidence"):
             meta_items.append(f"<b>Confidence:</b> {_escape_xml(finding['confidence'])}")
-        if finding.get("owasp_version"):
-            meta_items.append(f"<b>OWASP list:</b> {_escape_xml(finding['owasp_version'])}")
+        meta_items.append(f"<b>OWASP list:</b> {OWASP_VERSION}")
         if finding.get("false_positive_notes"):
             card_elements.append(Paragraph(
                 f"<b>False-positive notes:</b> {_escape_xml(finding['false_positive_notes'])}",
@@ -562,13 +692,55 @@ def generate_pdf_report(
     # 4. Confirmed In-Scope Findings
     story.append(Paragraph(f"{sec_idx}. Findings and Observations ({len(confirmed_findings) + len(inconclusive_findings)})", style_heading))
     sec_idx += 1
+    summary_rows = [[
+        Paragraph("<b>ID</b>", style_body),
+        Paragraph("<b>Title</b>", style_body),
+        Paragraph("<b>Severity</b>", style_body),
+        Paragraph("<b>OWASP Top 10:2025</b>", style_body),
+        Paragraph("<b>Confidence</b>", style_body),
+        Paragraph("<b>Status</b>", style_body),
+    ]]
+    for idx, finding in enumerate(confirmed_findings + inconclusive_findings + out_of_scope_findings, 1):
+        mapped_id, mapped_name = map_finding_to_owasp(
+            f"{finding.get('category', '')} {finding.get('title', '')}"
+        )
+        confidence_label = finding.get("confidence_level") or (
+            "Informational" if str(finding.get("severity", "")).upper() == "INFO" else "Likely"
+        )
+        status_label = finding.get("verification_status") or finding.get("status") or "Observed"
+        summary_rows.append([
+            Paragraph(_escape_xml(str(finding.get("finding_id") or idx)), style_body),
+            Paragraph(_escape_xml(finding.get("title", "Untitled")), style_body),
+            Paragraph(_escape_xml(str(finding.get("severity", "INFO"))), style_body),
+            Paragraph(_escape_xml(f"{mapped_id}:{OWASP_VERSION} {mapped_name}"), style_body),
+            Paragraph(_escape_xml(str(confidence_label)), style_body),
+            Paragraph(_escape_xml(str(status_label)), style_body),
+        ])
+    findings_summary = Table(
+        summary_rows,
+        colWidths=[0.6 * inch, 1.8 * inch, 0.65 * inch, 1.8 * inch, 1.0 * inch, 1.15 * inch],
+        repeatRows=1,
+    )
+    findings_summary.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 7),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#cbd5e1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    story.append(findings_summary)
+    story.append(Spacer(1, 8))
     if confirmed_findings:
         for idx, finding in enumerate(confirmed_findings, 1):
             story.append(KeepTogether([_render_finding_card(idx, finding), Spacer(1, 8)]))
-    else:
+    elif not inconclusive_findings:
         story.append(
             Paragraph(
-                "<i>No confirmed high-confidence vulnerabilities or misconfigurations were identified for the target.</i>",
+                "<i>None identified in the modules that ran.</i>",
                 style_body,
             )
         )
@@ -630,9 +802,24 @@ def generate_pdf_report(
         mod_table_data = [["MODULE NAME", "STATUS", "DURATION", "ERRORS / LIMITATIONS"]]
         for mod in modules:
             mod_name = _escape_xml(mod.get("module_name", "Unknown"))
-            mod_status = _escape_xml(mod.get("status", "SUCCESS"))
-            errs = mod.get("errors", [])
-            err_text = _escape_xml("; ".join(errs)) if errs else "None (Clean Execution)"
+            raw_status = str(mod.get("status", "SUCCESS")).upper().replace("_", " ").strip()
+            if raw_status == "FAILED":
+                raw_status = "ERROR"
+            elif raw_status in ("TIMEDOUT", "TIMEOUT"):
+                raw_status = "TIMED OUT"
+            elif raw_status == "SKIPPED" or raw_status.startswith("NOT RUN "):
+                raw_status = "NOT RUN"
+            elif raw_status == "NOT APPLICABLE":
+                raw_status = "NOT APPLICABLE"
+            mod_status = _escape_xml(raw_status)
+            notes = mod.get("errors") or mod.get("warnings") or []
+            if isinstance(notes, str):
+                notes = [notes]
+            if not notes and isinstance(mod.get("data"), dict) and mod["data"].get("reason"):
+                notes = [str(mod["data"]["reason"])]
+            if not notes and raw_status in ("ERROR", "TIMED OUT", "NOT RUN", "NOT APPLICABLE"):
+                notes = ["No execution reason recorded (legacy result)."]
+            err_text = _escape_xml("; ".join(str(note) for note in notes)) if notes else "None (Clean Execution)"
             mod_table_data.append([
                 Paragraph(mod_name, style_body),
                 Paragraph(mod_status, style_body),
@@ -658,6 +845,51 @@ def generate_pdf_report(
         story.append(Paragraph("<i>No pipeline module trace records available.</i>", style_body))
 
     story.append(Spacer(1, 10))
+    reviewed_findings = [
+        finding for finding in findings
+        if finding.get("human_review_decision") in {"FALSE_POSITIVE", "ACCEPTED_RISK"}
+    ]
+    if reviewed_findings:
+        story.append(Paragraph(f"{sec_idx}. Appendix: Human-reviewed exclusions", style_heading))
+        sec_idx += 1
+        story.append(Paragraph(
+            "These findings were excluded from posture scoring after a human review. "
+            "The review decision, reviewer, and note are retained below.",
+            style_body,
+        ))
+        story.append(Spacer(1, 6))
+        review_rows = [[
+            Paragraph("<b>Finding</b>", style_body),
+            Paragraph("<b>Decision</b>", style_body),
+            Paragraph("<b>Reviewed by</b>", style_body),
+            Paragraph("<b>Review note</b>", style_body),
+        ]]
+        for finding in reviewed_findings:
+            review_rows.append([
+                Paragraph(_escape_xml(f"{finding.get('title', 'Untitled')} ({finding.get('fingerprint', 'no fingerprint')})"), style_body),
+                Paragraph(_escape_xml(str(finding.get("human_review_decision", "")).replace("_", " ")), style_body),
+                Paragraph(_escape_xml(finding.get("human_review_reviewer", "")), style_body),
+                Paragraph(_escape_xml(finding.get("human_review_note", "")), style_body),
+            ])
+        review_table = Table(
+            review_rows,
+            colWidths=[2.0 * inch, 1.15 * inch, 1.2 * inch, 3.2 * inch],
+            repeatRows=1,
+        )
+        review_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+            ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#cbd5e1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        story.append(review_table)
+
+    story.append(Spacer(1, 10))
     story.append(Paragraph("<b>Retest</b>", style_body_bold))
     story.append(Paragraph(
         "Retest date: ____________________ &nbsp;&nbsp; Assessor: ____________________<br/>"
@@ -677,9 +909,138 @@ def generate_pdf_report(
 
     # Build Document
     try:
-        doc.build(story)
+        doc.build(
+            story,
+            canvasmaker=lambda *args, **kwargs: _NumberedCanvas(
+                *args, assessment_id=str(scan_id), **kwargs
+            ),
+        )
         logger.info(f"Generated assessment PDF report at: {target_file}")
         return str(target_file)
     except Exception as e:
         logger.error(f"Failed to generate PDF report: {e}")
         raise
+
+
+def generate_retest_report_pdf(
+    comparison: Dict[str, Any],
+    before_assessment: Dict[str, Any],
+    after_assessment: Dict[str, Any],
+    output_path: Optional[Path] = None,
+) -> str:
+    """Generate a PDF showing fingerprint-matched retest outcomes and remaining work."""
+    config.REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    before_id = str(before_assessment.get("id", "unknown"))
+    after_id = str(after_assessment.get("id", "unknown"))
+    target_file = Path(output_path) if output_path else (
+        config.REPORTS_DIR / f"Retest_{before_id[:8]}_{after_id[:8]}.pdf"
+    )
+    doc = SimpleDocTemplate(
+        str(target_file),
+        pagesize=letter,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=50,
+        bottomMargin=42,
+    )
+    styles = getSampleStyleSheet()
+    heading = ParagraphStyle(
+        "RetestHeading",
+        parent=styles["Heading2"],
+        textColor=colors.HexColor("#0f172a"),
+        spaceBefore=10,
+        spaceAfter=6,
+    )
+    body = ParagraphStyle(
+        "RetestBody",
+        parent=styles["BodyText"],
+        fontSize=9,
+        leading=13,
+        textColor=colors.HexColor("#334155"),
+    )
+    story = [
+        Paragraph("Retest Report", styles["Title"]),
+        Paragraph("Web VAPT Framework | Fingerprint-based assessment comparison", body),
+        Spacer(1, 10),
+        Paragraph(f"<b>Target:</b> {_escape_xml(redact_sensitive_data(comparison.get('target', 'Not recorded')))}", body),
+        Paragraph(f"<b>Baseline assessment:</b> {_escape_xml(before_id)}", body),
+        Paragraph(f"<b>Retest assessment:</b> {_escape_xml(after_id)}", body),
+        Paragraph(f"<b>Generated (local time):</b> {_escape_xml(datetime.now().astimezone().strftime('%Y-%m-%d %I:%M:%S %p %Z'))}", body),
+        Spacer(1, 10),
+        Paragraph("Before / after summary", heading),
+    ]
+    counts = comparison.get("counts") or {}
+    summary = Table(
+        [
+            ["Fixed", "Still open", "New"],
+            [str(counts.get("Fixed", 0)), str(counts.get("Still open", 0)), str(counts.get("New", 0))],
+        ],
+        colWidths=[2.25 * inch] * 3,
+    )
+    summary.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#cbd5e1")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.extend([summary, Spacer(1, 10), Paragraph("Retest status table", heading)])
+    rows = [[
+        Paragraph("<b>Status</b>", body),
+        Paragraph("<b>Finding</b>", body),
+        Paragraph("<b>Severity</b>", body),
+        Paragraph("<b>Fingerprint</b>", body),
+    ]]
+    for item in comparison.get("items", []):
+        rows.append([
+            Paragraph(_escape_xml(item.get("retest_status", "")), body),
+            Paragraph(_escape_xml(item.get("title", "Untitled")), body),
+            Paragraph(_escape_xml(item.get("severity", "INFO")), body),
+            Paragraph(_escape_xml(item.get("fingerprint", "")), body),
+        ])
+    if len(rows) == 1:
+        story.append(Paragraph("<i>None identified in the modules that ran.</i>", body))
+    else:
+        status_table = Table(rows, colWidths=[1.0 * inch, 3.25 * inch, 0.9 * inch, 1.6 * inch], repeatRows=1)
+        status_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+            ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#cbd5e1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        story.append(status_table)
+    remaining = [
+        item for item in comparison.get("items", [])
+        if item.get("retest_status") in {"Still open", "New"}
+    ]
+    story.extend([Spacer(1, 10), Paragraph("Remaining remediation", heading)])
+    if not remaining:
+        story.append(Paragraph("No remaining findings were identified in the modules that ran.", body))
+    else:
+        for item in remaining:
+            story.append(Paragraph(
+                f"<b>{_escape_xml(item.get('title', 'Untitled'))}</b> "
+                f"({_escape_xml(item.get('retest_status', ''))})<br/>"
+                f"{_escape_xml(item.get('recommendation') or 'Manual remediation guidance was not recorded.')}",
+                body,
+            ))
+            story.append(Spacer(1, 4))
+
+    doc.build(
+        story,
+        canvasmaker=lambda *args, **kwargs: _NumberedCanvas(
+            *args,
+            assessment_id=f"Retest {before_id[:8]} -> {after_id[:8]}",
+            **kwargs,
+        ),
+    )
+    logger.info("Generated retest PDF report at: %s", target_file)
+    return str(target_file)

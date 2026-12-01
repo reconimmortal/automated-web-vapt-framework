@@ -363,6 +363,11 @@ def test_pdf_labels_owasp_2025_and_confidence(tmp_path):
     assert "OWASP Top 10:2025" in text
     assert "A02:2025 Security Misconfiguration" in text
     assert "Likely" in text
+    assert "Coverage and limitations" in text
+    assert "A01: Broken Access Control" in text
+    assert "2021" not in text
+    assert "Prepared by" in text
+    assert "Page 1 of" in text
 
 
 def test_pdf_module_error_reason_is_not_truncated(tmp_path):
@@ -393,3 +398,4 @@ def test_pdf_module_error_reason_is_not_truncated(tmp_path):
     assert "Not run \\(time limit\\)" in text
     assert "END_OF_REASON_MARKER" in text
     assert "Not scored: insufficient coverage" in text
+    assert "Page 1 of" in text

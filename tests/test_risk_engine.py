@@ -210,3 +210,15 @@ def test_low_coverage_has_no_numeric_security_score():
     assert profile["assessment_coverage"] < 60
     assert profile["assessment_status"] == "PARTIAL"
     assert profile["security_score"] is None
+
+
+def test_not_applicable_modules_count_toward_coverage():
+    module_results = [
+        {"module_name": "Headers", "status": "SUCCESS", "errors": []},
+        {"module_name": "No API endpoints", "status": "NOT APPLICABLE", "errors": []},
+        {"module_name": "Slow module", "status": "TIMED OUT", "errors": ["timeout"]},
+        {"module_name": "Unstarted module", "status": "NOT RUN", "errors": ["time limit reached"]},
+    ]
+    profile = calculate_risk_profile([], module_results=module_results)
+    assert profile["assessment_coverage"] == 50.0
+    assert profile["security_score"] is None

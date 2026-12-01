@@ -90,6 +90,16 @@
                         {% endif %}
 
                         <div class="d-flex gap-2">
+                            {% if assessment.status == 'COMPLETED' %}
+                            <a href="{{ url_for('scan_page', target=assessment.normalized_url, retest_of=assessment.id) }}" class="btn btn-outline-cyan btn-sm py-1">
+                                Run retest
+                            </a>
+                            {% if assessment.options and assessment.options.get('retest_of') %}
+                            <a href="{{ url_for('download_retest_report', assessment_id=assessment.id) }}" class="btn btn-outline-info btn-sm py-1">
+                                Retest Report
+                            </a>
+                            {% endif %}
+                            {% endif %}
                             {% if assessment.status == 'RUNNING' %}
                             <form action="{{ url_for('stop_assessment', assessment_id=assessment.id) }}" method="POST" class="flex-grow-1">
                                 <button type="submit" class="btn btn-outline-warning btn-sm w-100 py-1">
@@ -265,6 +275,34 @@
                                                 {% if f.cvss %}<span>CVSS: {{ f.cvss }}</span>{% endif %}
                                             </div>
                                         </div>
+                                        {% if f.human_review_decision %}
+                                        <div class="small mt-2 text-warning">
+                                            Human reviewed: {{ f.human_review_decision|replace('_', ' ') }} by {{ f.human_review_reviewer }}.
+                                            Note: {{ f.human_review_note }}
+                                        </div>
+                                        {% endif %}
+                                        <form action="{{ url_for('review_finding', assessment_id=assessment.id) }}" method="POST" class="row g-2 mt-2 pt-2 border-top border-cyber-border">
+                                            <input type="hidden" name="fingerprint" value="{{ f.fingerprint }}">
+                                            <div class="col-md-3">
+                                                <label class="visually-hidden" for="reviewDecision-{{ f.id }}">Review decision</label>
+                                                <select class="form-select form-select-sm" id="reviewDecision-{{ f.id }}" name="decision" required>
+                                                    <option value="">Human review decision</option>
+                                                    <option value="FALSE_POSITIVE" {% if f.human_review_decision == 'FALSE_POSITIVE' %}selected{% endif %}>False positive</option>
+                                                    <option value="ACCEPTED_RISK" {% if f.human_review_decision == 'ACCEPTED_RISK' %}selected{% endif %}>Accepted risk</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <label class="visually-hidden" for="reviewer-{{ f.id }}">Your name</label>
+                                                <input class="form-control form-control-sm" id="reviewer-{{ f.id }}" name="reviewer" placeholder="Your name" value="{{ f.human_review_reviewer or '' }}" required>
+                                            </div>
+                                            <div class="col-md-5">
+                                                <label class="visually-hidden" for="reviewNote-{{ f.id }}">Review note</label>
+                                                <input class="form-control form-control-sm" id="reviewNote-{{ f.id }}" name="note" placeholder="Required review note" value="{{ f.human_review_note or '' }}" required>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <button type="submit" class="btn btn-outline-warning btn-sm w-100">Save review</button>
+                                            </div>
+                                        </form>
                                     </div>
                                 {% endfor %}
                             </div>
@@ -312,7 +350,7 @@
                                             <tr>
                                                 <td class="ps-3 fw-semibold text-light">{{ m.module_name }}</td>
                                                 <td>
-                                                    <span class="badge {% if m.status == 'SUCCESS' %}bg-success-subtle text-success border border-success{% elif m.status == 'WARNING' %}bg-warning-subtle text-warning border border-warning{% else %}bg-danger-subtle text-danger border border-danger{% endif %}">
+                                                    <span class="badge {% if m.status == 'SUCCESS' %}bg-success-subtle text-success border border-success{% elif m.status == 'NOT APPLICABLE' %}bg-info-subtle text-info border border-info{% elif m.status == 'NOT RUN' %}bg-secondary-subtle text-secondary border border-secondary{% else %}bg-danger-subtle text-danger border border-danger{% endif %}">
                                                         {{ m.status }}
                                                     </span>
                                                 </td>
@@ -320,6 +358,10 @@
                                                 <td class="small text-muted">
                                                     {% if m.errors %}
                                                         <span class="text-danger">{{ m.errors|join('; ') }}</span>
+                                                    {% elif m.warnings %}
+                                                        <span class="text-warning">{{ m.warnings|join('; ') }}</span>
+                                                    {% elif m.data.reason %}
+                                                        <span class="text-muted">{{ m.data.reason }}</span>
                                                     {% else %}
                                                         <span class="text-muted">Clean execution</span>
                                                     {% endif %}

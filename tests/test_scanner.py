@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock
 import time
 import pytest
+from core.scan_plan import MODULE_ORDER
 from modules.database_manager import db_manager
 from modules.scanner import execute_pipeline, run_assessment_async
 
@@ -61,6 +62,8 @@ def test_execute_pipeline(mocker, tmp_path):
     db_record = db_manager.get_assessment(scan_id)
     assert db_record["status"] == "COMPLETED"
     assert db_record["medium_count"] == 1
+    module_names = [item["module_name"] for item in db_manager.get_module_results(scan_id)]
+    assert module_names == sorted(module_names, key=MODULE_ORDER.index)
 
 
 def test_module_timeout_does_not_skip_later_modules(mocker, tmp_path):
@@ -101,6 +104,6 @@ def test_module_timeout_does_not_skip_later_modules(mocker, tmp_path):
     assert result["status"] == "COMPLETED"
     module_results = db_manager.get_module_results(scan_id)
     status_by_name = {item["module_name"]: item["status"] for item in module_results}
-    assert status_by_name["Security Headers & Cookies"] == "TIMED_OUT"
+    assert status_by_name["Security Headers & Cookies"] == "TIMED OUT"
     assert status_by_name["SSL/TLS Configuration"] == "SUCCESS"
     assert status_by_name["WAF & Perimeter Defense"] == "SUCCESS"

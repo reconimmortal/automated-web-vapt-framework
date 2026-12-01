@@ -13,14 +13,16 @@ import sys
 import time
 
 from config import config
+from core.retest import compare_retest_assessments
 from core.logging_config import get_logger, setup_logger
 from exports.csv_exporter import export_assessment_csv
 from exports.json_exporter import export_assessment_json
 from exports.sarif_exporter import export_assessment_sarif
 from modules.database_manager import db_manager
+from modules.report_generator import generate_retest_report_pdf
 from modules.scanner import execute_pipeline
 from modules.security_monitor import compare_assessments
-from modules.target_validator import validate_target
+from modules.target_validator import normalize_target, validate_target
 
 BANNER = r"""
 ======================================================================
@@ -145,6 +147,11 @@ def parse_arguments() -> argparse.Namespace:
         help="Compare two assessment scan IDs and print posture diff",
     )
     parser.add_argument(
+        "--retest-before",
+        metavar="ASSESSMENT_ID",
+        help="Run an authorized retest against the completed assessment's same target",
+    )
+    parser.add_argument(
         "--profile",
         type=str,
         choices=["QUICK", "STANDARD", "DEEP", "API", "AUTHENTICATED"],
@@ -203,6 +210,18 @@ def run_cli_assessment(args: argparse.Namespace, logger) -> int:
         )
         return 2
 
+    if args.retest_before:
+        baseline = db_manager.get_assessment(args.retest_before)
+        if not baseline or str(baseline.get("status", "")).upper() != "COMPLETED":
+            print("[-] Retest requires an existing completed baseline assessment.")
+            return 2
+        baseline_target = normalize_target(
+            str(baseline.get("normalized_url") or baseline.get("target") or "")
+        )
+        if baseline_target != normalize_target(val_result["normalized_url"]):
+            print("[-] Retest target mismatch: the target must match the completed baseline.")
+            return 2
+
     # Register in database
     profile_val = "DEEP" if args.full else ("QUICK" if args.quick else args.profile)
     options = {
@@ -211,6 +230,7 @@ def run_cli_assessment(args: argparse.Namespace, logger) -> int:
         "profile": profile_val,
         "scan_profile": profile_val,
         "authorized_consent": bool(args.authorize),
+        "retest_of": args.retest_before,
     }
     assessment_id = db_manager.create_assessment(
         target=target,
@@ -238,6 +258,26 @@ def run_cli_assessment(args: argparse.Namespace, logger) -> int:
         print(f"\n[-] Fatal error during assessment execution: {e}")
         logger.error(f"Pipeline execution fatal error: {e}", exc_info=True)
         return 1
+
+    if args.retest_before and completed.get("status") == "COMPLETED":
+        baseline = db_manager.get_assessment(args.retest_before)
+        current = db_manager.get_assessment(assessment_id)
+        if not baseline or not current:
+            print("[-] Retest report unavailable: baseline or completed retest record is missing.")
+            return 1
+        try:
+            comparison = compare_retest_assessments(
+                baseline,
+                current,
+                db_manager.get_findings(args.retest_before),
+                db_manager.get_findings(assessment_id),
+                db_manager.get_module_results(assessment_id),
+            )
+            retest_path = generate_retest_report_pdf(comparison, baseline, current)
+            print(f"[+] Retest Report PDF generated: {retest_path}")
+        except ValueError as exc:
+            print(f"[-] Retest Report unavailable: {exc}")
+            return 1
 
     findings = db_manager.get_findings(assessment_id)
 
@@ -356,6 +396,22 @@ def main() -> int:
 
     if args.compare:
         return run_cli_comparison(args.compare[0], args.compare[1])
+
+    if args.retest_before:
+        if not args.authorize:
+            print("[-] Retest requires --authorize for explicit permission confirmation.")
+            return 2
+        baseline = db_manager.get_assessment(args.retest_before)
+        if not baseline or str(baseline.get("status", "")).upper() != "COMPLETED":
+            print("[-] Retest baseline must be an existing completed assessment.")
+            return 1
+        baseline_target = str(baseline.get("normalized_url") or baseline.get("target") or "")
+        if args.target:
+            supplied = validate_target(args.target, check_dns=False)
+            if not supplied.get("is_valid") or supplied.get("normalized_url") != baseline_target:
+                print("[-] Retest target must match the baseline assessment.")
+                return 1
+        args.target = baseline_target
 
     # If --server or --web is explicitly supplied, or if no target is provided, launch web dashboard
     if args.server or (not args.target and len(sys.argv) == 1):

@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from flask import (
     Flask,
@@ -24,6 +24,8 @@ from flask import (
 from werkzeug.exceptions import HTTPException
 
 from config import config
+from core.retest import compare_retest_assessments
+from core.risk_engine import calculate_risk_profile
 from core.scan_plan import CORE_MODULES
 from core.owasp import OWASP_2025_CATEGORIES
 from core.logging_config import get_logger
@@ -33,10 +35,10 @@ from exports.json_exporter import export_assessment_json
 from exports.sarif_exporter import export_assessment_sarif
 from modules.attack_surface import build_attack_surface
 from modules.database_manager import db_manager
-from modules.report_generator import generate_pdf_report
+from modules.report_generator import generate_pdf_report, generate_retest_report_pdf
 from modules.scanner import request_scan_stop, run_assessment_async
 from modules.security_monitor import compare_assessments
-from modules.target_validator import validate_target
+from modules.target_validator import normalize_target, validate_target
 
 logger = get_logger("app")
 
@@ -56,6 +58,29 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
 
     if test_config:
         app.config.update(test_config)
+
+    def safe_score_for_display(
+        assessment: Dict[str, Any],
+        modules: List[Dict[str, Any]],
+    ) -> Optional[float]:
+        try:
+            coverage = float(assessment.get("assessment_coverage") or 0.0)
+            score = float(assessment["security_score"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        completed_core = {
+            str(module.get("module_name", ""))
+            for module in modules
+            if str(module.get("status", "")).upper().replace("_", " ") == "SUCCESS"
+            and not module.get("errors")
+        }
+        if (
+            str(assessment.get("assessment_status", "")).upper() == "PARTIAL"
+            or coverage < 60.0
+            or (score == 100.0 and (coverage < 80.0 or not all(name in completed_core for name in CORE_MODULES)))
+        ):
+            return None
+        return score
 
     # During tests the shared db_manager singleton must read from the tests' temporary
     # database rather than the on-disk development database. The override is applied
@@ -105,6 +130,15 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         """Render the home page with quick scan launcher and recent scans."""
         stats = db_manager.get_system_stats()
         recent_scans = db_manager.list_assessments(limit=5)
+        for scan in recent_scans:
+            modules = db_manager.get_module_results(scan["id"])
+            completed = {
+                str(module.get("module_name", ""))
+                for module in modules
+                if str(module.get("status", "")).upper().replace("_", " ") == "SUCCESS"
+                and not module.get("errors")
+            }
+            scan["core_modules_ran"] = all(name in completed for name in CORE_MODULES)
         return render_template("index.html", stats=stats, recent_scans=recent_scans)
 
     @app.route("/dashboard", methods=["GET"])
@@ -117,7 +151,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             completed = {
                 str(module.get("module_name", ""))
                 for module in module_results
-                if str(module.get("status", "")).upper() in ("SUCCESS", "WARNING")
+                if str(module.get("status", "")).upper().replace("_", " ") == "SUCCESS"
                 and not module.get("errors")
             }
             scan["core_modules_ran"] = all(name in completed for name in CORE_MODULES)
@@ -132,7 +166,11 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @app.route("/scan", methods=["GET"])
     def scan_page():
         """Render dedicated scan launch page."""
-        return render_template("scan.html")
+        return render_template(
+            "scan.html",
+            target=request.args.get("target", ""),
+            retest_of=request.args.get("retest_of", ""),
+        )
 
     @app.route("/scan/start", methods=["POST"])
     def start_scan():
@@ -248,6 +286,27 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             timeout_val = config.DEFAULT_TIMEOUT
 
         normalized_url = val_result["normalized_url"]
+        retest_of = (
+            request.form.get("retest_of")
+            or ((request.get_json(silent=True) or {}).get("retest_of") if request.is_json else None)
+        )
+        if retest_of:
+            baseline = db_manager.get_assessment(str(retest_of))
+            if not baseline or str(baseline.get("status", "")).upper() != "COMPLETED":
+                return render_template(
+                    "error.html",
+                    error_title="Retest Baseline Unavailable",
+                    error_message="A retest requires an existing completed baseline assessment.",
+                ), 400
+            baseline_target = normalize_target(
+                str(baseline.get("normalized_url") or baseline.get("target") or "")
+            )
+            if baseline_target != normalized_url:
+                return render_template(
+                    "error.html",
+                    error_title="Retest Target Mismatch",
+                    error_message="A retest must assess the same normalized target as its baseline.",
+                ), 400
 
         # Port sweeping is opt-in: it only runs when explicitly requested for
         # authorized lab targets, and is disabled by default to avoid aggressive scanning.
@@ -264,6 +323,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             "headers_check": True,
             "authorized_consent": has_consent,
             "engagement_profile": engagement_profile,
+            "retest_of": str(retest_of) if retest_of else None,
         }
 
         assessment_id = db_manager.create_assessment(
@@ -322,9 +382,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         completed = {
             str(module.get("module_name", ""))
             for module in module_results
-            if str(module.get("status", "")).upper() in ("SUCCESS", "WARNING")
+            if str(module.get("status", "")).upper().replace("_", " ") == "SUCCESS"
             and not module.get("errors")
         }
+        assessment["security_score"] = safe_score_for_display(assessment, module_results)
 
         return render_template(
             "result.html",
@@ -332,6 +393,121 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             findings=findings,
             modules=module_results,
             core_modules_ran=all(name in completed for name in CORE_MODULES),
+        )
+
+    @app.route("/assessment/<assessment_id>/finding-review", methods=["POST"])
+    def review_finding(assessment_id: str):
+        """Record a required, target-scoped human review and recalculate posture."""
+        assessment = db_manager.get_assessment(assessment_id)
+        if not assessment:
+            return render_template(
+                "error.html",
+                error_title="Assessment Not Found",
+                error_message="The assessment for this finding review does not exist.",
+            ), 404
+        if str(assessment.get("status", "")).upper() != "COMPLETED":
+            return render_template(
+                "error.html",
+                error_title="Assessment Still Running",
+                error_message="Findings can only be marked after the assessment has completed.",
+            ), 409
+
+        fingerprint = str(request.form.get("fingerprint") or "").strip()
+        decision = str(request.form.get("decision") or "").strip().upper()
+        reviewer = str(request.form.get("reviewer") or "").strip()
+        note = str(request.form.get("note") or "").strip()
+        if decision not in {"FALSE_POSITIVE", "ACCEPTED_RISK"} or not reviewer or not note:
+            return render_template(
+                "error.html",
+                error_title="Finding Review Incomplete",
+                error_message="Choose a review decision and provide both your name and a review note.",
+            ), 400
+
+        findings = db_manager.get_findings(assessment_id)
+        finding = next(
+            (item for item in findings if item.get("fingerprint") == fingerprint),
+            None,
+        )
+        if not finding:
+            return render_template(
+                "error.html",
+                error_title="Finding Not Found",
+                error_message="The selected fingerprint is not part of this assessment.",
+            ), 404
+
+        target = assessment.get("normalized_url") or assessment.get("target") or ""
+        db_manager.save_finding_review(target, fingerprint, decision, reviewer, note)
+        reviewed_findings = db_manager.get_findings(assessment_id)
+        profile = calculate_risk_profile(
+            reviewed_findings,
+            module_results=db_manager.get_module_results(assessment_id),
+        )
+        db_manager.update_assessment(
+            assessment_id,
+            risk_level=profile["risk_level"],
+            risk_score=profile["risk_score"],
+            security_score=profile["security_score"],
+            total_findings=profile["total_findings"],
+            critical_count=profile["critical_count"],
+            high_count=profile["high_count"],
+            medium_count=profile["medium_count"],
+            low_count=profile["low_count"],
+            info_count=profile["info_count"],
+        )
+        db_manager.log_audit_event(
+            event_type="FINDING_HUMAN_REVIEW",
+            message=f"Finding {fingerprint} marked {decision}",
+            actor=reviewer,
+            assessment_id=assessment_id,
+            details={"target": target, "fingerprint": fingerprint, "decision": decision},
+        )
+        return redirect(url_for("view_assessment", assessment_id=assessment_id))
+
+    @app.route("/assessment/<assessment_id>/retest-report", methods=["GET"])
+    def download_retest_report(assessment_id: str):
+        """Generate the PDF comparison associated with a completed retest assessment."""
+        after = db_manager.get_assessment(assessment_id)
+        if not after:
+            return render_template(
+                "error.html",
+                error_title="Retest Assessment Not Found",
+                error_message="The retest assessment does not exist.",
+            ), 404
+        before_id = (after.get("options") or {}).get("retest_of")
+        if not before_id:
+            return render_template(
+                "error.html",
+                error_title="Retest Baseline Missing",
+                error_message="This assessment was not launched as a retest.",
+            ), 400
+        before = db_manager.get_assessment(str(before_id))
+        if not before:
+            return render_template(
+                "error.html",
+                error_title="Retest Baseline Not Found",
+                error_message="The baseline assessment for this retest no longer exists.",
+            ), 404
+        try:
+            comparison = compare_retest_assessments(
+                before,
+                after,
+                db_manager.get_findings(str(before_id)),
+                db_manager.get_findings(assessment_id),
+                db_manager.get_module_results(assessment_id),
+            )
+        except ValueError as exc:
+            return render_template(
+                "error.html",
+                error_title="Retest Comparison Unavailable",
+                error_message=str(exc),
+            ), 409
+
+        report_path = generate_retest_report_pdf(comparison, before, after)
+        return send_file(
+            report_path,
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name=f"Retest_{str(before_id)[:8]}_{assessment_id[:8]}.pdf",
         )
 
     @app.route("/findings", methods=["GET"])
@@ -467,6 +643,15 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         """Render assessment audit history."""
         status_filter = request.args.get("status")
         scans = db_manager.list_assessments(limit=50, status=status_filter)
+        for scan in scans:
+            modules = db_manager.get_module_results(scan["id"])
+            completed = {
+                str(module.get("module_name", ""))
+                for module in modules
+                if str(module.get("status", "")).upper().replace("_", " ") == "SUCCESS"
+                and not module.get("errors")
+            }
+            scan["core_modules_ran"] = all(name in completed for name in CORE_MODULES)
         return render_template("history.html", scans=scans, status_filter=status_filter)
 
     # -------------------------------------------------------------
@@ -484,33 +669,36 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 error_message="Assessment ID does not exist.",
             ), 404
 
-        report_path = assessment.get("report_path")
-        if not report_path or not os.path.exists(report_path):
-            findings = db_manager.get_findings(assessment_id)
-            module_results = db_manager.get_module_results(assessment_id)
-            attack_surface = db_manager.get_attack_surface(assessment_id)
-            if not attack_surface and module_results:
-                attack_surface = build_attack_surface(
-                    target=assessment.get("normalized_url") or assessment.get("target"),
-                    module_records=module_results,
-                    findings=findings,
-                )
-                db_manager.save_attack_surface(assessment_id, attack_surface)
-            try:
-                report_path = generate_pdf_report(
-                    assessment=assessment,
-                    findings=findings,
-                    modules=module_results,
-                    attack_surface=attack_surface,
-                )
-                db_manager.update_assessment(assessment_id, report_path=report_path)
-            except Exception as e:
-                logger.error(f"On-demand PDF generation failed for {assessment_id}: {e}")
-                return render_template(
-                    "error.html",
-                    error_title="Report Generation Error",
-                    error_message=f"Could not generate PDF report: {e}",
-                ), 500
+        # Always regenerate on download so reports created by older generators cannot
+        # remain cached after taxonomy, scoring, or layout fixes.
+        findings = db_manager.get_findings(assessment_id)
+        module_results = db_manager.get_module_results(assessment_id)
+        attack_surface = db_manager.get_attack_surface(assessment_id)
+        if not attack_surface and module_results:
+            attack_surface = build_attack_surface(
+                target=assessment.get("normalized_url") or assessment.get("target"),
+                module_records=module_results,
+                findings=findings,
+            )
+            db_manager.save_attack_surface(assessment_id, attack_surface)
+        try:
+            previous_path = assessment.get("report_path")
+            output_path = Path(previous_path) if previous_path else None
+            report_path = generate_pdf_report(
+                assessment=assessment,
+                findings=findings,
+                modules=module_results,
+                output_path=output_path,
+                attack_surface=attack_surface,
+            )
+            db_manager.update_assessment(assessment_id, report_path=report_path)
+        except Exception as e:
+            logger.error(f"On-demand PDF generation failed for {assessment_id}: {e}")
+            return render_template(
+                "error.html",
+                error_title="Report Generation Error",
+                error_message=f"Could not generate PDF report: {e}",
+            ), 500
 
         download_name = f"VAPT_Report_{assessment_id[:8]}_{datetime.now().strftime('%Y%m%d')}.pdf"
         return send_file(
@@ -530,6 +718,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         findings = db_manager.get_findings(assessment_id)
         modules = db_manager.get_module_results(assessment_id)
         attack_surface = db_manager.get_attack_surface(assessment_id)
+        assessment["security_score"] = safe_score_for_display(assessment, modules)
 
         json_path = export_assessment_json(assessment, findings, modules, attack_surface)
         download_name = f"assessment_{assessment_id[:8]}.json"
@@ -681,6 +870,8 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         coverage = assessment.get("assessment_coverage")
         if coverage is None:
             coverage = 0.0
+        modules = db_manager.get_module_results(assessment_id)
+        displayed_score = safe_score_for_display(assessment, modules)
 
         if status in ("PENDING", "RUNNING"):
             confidence = None
@@ -696,7 +887,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             "id": assessment_id,
             "status": status,
             "risk_level": assessment.get("risk_level"),
-            "security_score": assessment.get("security_score"),
+            "security_score": displayed_score,
             "assessment_coverage": coverage,
             "coverage": coverage,
             "assessment_status": stage_status,

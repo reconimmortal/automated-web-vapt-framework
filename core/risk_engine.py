@@ -16,6 +16,13 @@ from core.models import (
 from core.scan_plan import CORE_MODULES
 
 
+def _human_excluded(finding: Dict[str, Any]) -> bool:
+    return str(finding.get("human_review_decision", "")).upper() in {
+        "FALSE_POSITIVE",
+        "ACCEPTED_RISK",
+    }
+
+
 def compute_finding_summary(findings: List[Dict[str, Any]]) -> FindingSummary:
     """Centralized function to compute standardized finding summary counts."""
     deduped = deduplicate_findings(findings)
@@ -30,7 +37,7 @@ def compute_finding_summary(findings: List[Dict[str, Any]]) -> FindingSummary:
         scope = str(f.get("scope", FindingScope.TARGET_DOMAIN.value)).upper()
         ftype = str(f.get("classification") or f.get("finding_type", FindingType.VULNERABILITY.value)).upper()
 
-        if status == FindingStatus.SUPPRESSED.value:
+        if _human_excluded(f) or status == FindingStatus.SUPPRESSED.value:
             suppressed_count += 1
         elif status == FindingStatus.OUT_OF_SCOPE.value or scope in (
             FindingScope.PLATFORM_DOMAIN.value,
@@ -93,7 +100,7 @@ def calculate_risk_profile(
         scope = str(f.get("scope", FindingScope.TARGET_DOMAIN.value)).upper()
         finding_type = str(f.get("classification") or f.get("finding_type", FindingType.VULNERABILITY.value)).upper()
 
-        if status == FindingStatus.SUPPRESSED.value:
+        if _human_excluded(f) or status == FindingStatus.SUPPRESSED.value:
             suppressed_count += 1
             continue
         if status == FindingStatus.OUT_OF_SCOPE.value or scope in (
@@ -159,37 +166,38 @@ def calculate_risk_profile(
     security_score = max(0.0, round(100.0 - penalty, 1))
 
     # 3. Calculate Assessment Coverage (0 - 100%)
-    if module_results:
-        applicable_modules = [
-            m for m in module_results
-            if str(m.get("status", "")).upper() != "NOT_APPLICABLE"
-        ]
-        total_applicable = len(applicable_modules)
-        successful_modules = sum(
-            1 for m in applicable_modules
-            if str(m.get("status", "")).upper() in ("SUCCESS", "WARNING") and not m.get("errors")
-        )
-        if total_applicable > 0:
-            assessment_coverage = round((successful_modules / total_applicable) * 100.0, 1)
-        else:
-            assessment_coverage = 100.0
-    else:
-        assessment_coverage = 0.0
+    module_results = module_results or []
+
+    def normalized_module_status(module: Dict[str, Any]) -> str:
+        return str(module.get("status", "")).upper().replace("_", " ").strip()
+
+    completed_statuses = {"SUCCESS", "NOT APPLICABLE", "N/A"}
+    successful_modules = sum(
+        1 for module in module_results
+        if normalized_module_status(module) in completed_statuses
+        and not module.get("errors")
+    )
+    assessment_coverage = (
+        round((successful_modules / len(module_results)) * 100.0, 1)
+        if module_results
+        else 0.0
+    )
 
     core_modules_ran = False
     if module_results:
         completed_names = {
             str(module.get("module_name", ""))
             for module in module_results
-            if str(module.get("status", "")).upper() in ("SUCCESS", "WARNING")
+            if normalized_module_status(module) == "SUCCESS"
+            and not module.get("errors")
         }
         core_modules_ran = all(name in completed_names for name in CORE_MODULES)
 
     all_modules_ran = all(
-        str(module.get("status", "")).upper() in ("SUCCESS", "WARNING", "NOT_APPLICABLE")
+        normalized_module_status(module) in completed_statuses
         for module in (module_results or [])
     )
-    if assessment_coverage >= 100.0 and all_modules_ran:
+    if module_results and assessment_coverage >= 100.0 and all_modules_ran:
         assessment_status = "COMPLETE"
         assessment_confidence = "HIGH"
     else:
