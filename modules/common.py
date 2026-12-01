@@ -224,7 +224,11 @@ def create_finding(
         affected_component=affected_component,
     )
     finding_dict = finding.to_dict()
-    finding_dict["remediation_details"] = get_remediation_entry(norm_finding_type)
+    finding_dict["remediation_details"] = get_remediation_entry(
+        norm_finding_type,
+        title=title,
+        target=target,
+    )
     return finding_dict
 
 

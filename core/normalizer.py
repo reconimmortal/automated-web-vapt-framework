@@ -340,7 +340,11 @@ def normalize_and_validate_finding(
         "evidence": evidence,
         "impact": resolved_impact,
         "recommendation": recommendation,
-        "remediation_details": get_remediation_entry(finding_type),
+        "remediation_details": get_remediation_entry(
+            finding_type,
+            title=title,
+            target=target_val,
+        ),
         "owasp": owasp,
         "owasp_id": owasp_id,
         "owasp_name": owasp_name,
