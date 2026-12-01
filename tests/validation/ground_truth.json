@@ -1,0 +1,18 @@
+{
+  "description": "Labelled, deterministic configuration checks served by the loopback validation fixture.",
+  "misconfigured": [
+    "dangerous_http_methods_advertised",
+    "missing_hsts",
+    "missing_permissions_policy",
+    "missing_referrer_policy",
+    "missing_security_txt",
+    "missing_x_content_type_options",
+    "missing_x_frame_options",
+    "cookie_missing_httponly",
+    "cookie_missing_samesite",
+    "cookie_missing_secure",
+    "server_banner_disclosure",
+    "weak_csp"
+  ],
+  "clean": []
+}
